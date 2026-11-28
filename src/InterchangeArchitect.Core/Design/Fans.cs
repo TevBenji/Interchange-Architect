@@ -308,6 +308,7 @@ namespace InterchangeArchitect.Core.Design
                     var ramp = layout.Place(spec);
                     if (ramp == null) { Note($"slip {Compass(site, leg)}: {layout.Failure}"); layout.Failure = null; continue; }
                     ramp.Class = LegClass.Highway;
+                    ramp.HoldLeads = true;
                     link.Strands.Add(ramp.Id);
                 }
                 if (link.Strands.Count > 0) { attempt.Links.Add(link); attempt.Slips++; }
@@ -368,6 +369,7 @@ namespace InterchangeArchitect.Core.Design
                 var placed = layout.Place(spec);
                 if (placed == null) { why = why ?? layout.Failure; layout.Failure = null; continue; }
                 placed.Class = LegClass.Highway;
+                placed.HoldLeads = true;
                 // An outbound spine leaves its road as a one-lane ramp and widens as the others join it.
                 if (spineOut && !spineIn) placed.Lanes = 1;
                 var link = new Link { From = from, To = to, Words = name, Key = -8 };

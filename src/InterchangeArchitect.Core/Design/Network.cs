@@ -716,6 +716,9 @@ namespace InterchangeArchitect.Core.Design
                 if (link == null) continue;
                 used.Add(a);
                 used.Add(b);
+                // A highway that couldn't share an approach but runs on as a through road is joined after all.
+                attempt.Left.Remove(a);
+                attempt.Left.Remove(b);
                 attempt.Links.Add(link);
             }
         }
@@ -1222,7 +1225,7 @@ namespace InterchangeArchitect.Core.Design
                 {
                     var link = new Link { From = leg, Words = words, Key = -6 };
                     foreach (var placed in new[] { placedOn, placedOff })
-                        if (placed != null) { placed.Class = LegClass.Highway; link.Strands.Add(placed.Id); }
+                        if (placed != null) { placed.Class = LegClass.Highway; placed.HoldLeads = true; link.Strands.Add(placed.Id); }
                     used.Add(leg);
                     attempt.Links.Add(link);
                     attempt.Shares[leg] = hostOn ?? hostOff;

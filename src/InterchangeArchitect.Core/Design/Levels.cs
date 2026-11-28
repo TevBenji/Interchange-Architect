@@ -387,11 +387,14 @@ namespace InterchangeArchitect.Core.Design
                     upper[k] = math.min(upper[k], held + grade * away);
                 }
             }
+            // A ramp holding its leads low climbs only past them (and at most 3 m within them).
+            float holdStart = strand.HoldLeads && strand.LeadStart > 0f ? strand.LeadStart + 10f : 0f, holdEnd = strand.HoldLeads && strand.LeadEnd > 0f ? strand.LeadEnd + 10f : 0f;
+            float bandStart = holdStart > 0f ? 3f : 0f, bandEnd = holdEnd > 0f ? 3f : 0f;
             for (int k = 0; k < count; k++)
             {
-                if (pinnedStart) { lower[k] = math.max(lower[k], start - grade * stations[k]); upper[k] = math.min(upper[k], start + grade * stations[k]); }
+                if (pinnedStart) { lower[k] = math.max(lower[k], start - grade * stations[k]); upper[k] = math.min(upper[k], start + bandStart + grade * math.max(0f, stations[k] - holdStart)); }
                 float toEnd = stations[count - 1] - stations[k];
-                if (pinnedEnd) { lower[k] = math.max(lower[k], end - grade * toEnd); upper[k] = math.min(upper[k], end + grade * toEnd); }
+                if (pinnedEnd) { lower[k] = math.max(lower[k], end - grade * toEnd); upper[k] = math.min(upper[k], end + bandEnd + grade * math.max(0f, toEnd - holdEnd)); }
                 if (lower[k] > upper[k] + 0.05f)
                 {
                     FailedStrand = strand.Id;

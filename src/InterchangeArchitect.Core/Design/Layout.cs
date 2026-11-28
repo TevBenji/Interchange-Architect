@@ -57,6 +57,13 @@ namespace InterchangeArchitect.Core.Design
         /// <summary>What the road carries (its pieces' class).</summary>
         public LegClass Class = LegClass.Highway;
 
+        /// <summary>
+        /// Keep within 3 m of the road it leaves or joins along its leads: the game splits a raised piece where it nears the
+        /// ground, and the part still 4-9 m up beside the other road is then judged a crossing (NotEnoughClearance, in game
+        /// 28 November). Set on the network's own ramps.
+        /// </summary>
+        public bool HoldLeads;
+
         // Sampled every few metres once the layout is done.
         public float2[] Points;
         public float[] Stations, Heights, Original;
