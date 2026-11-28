@@ -133,6 +133,32 @@ namespace InterchangeArchitect.Build
             private static long Key(int2 cell) => ((long)cell.x << 32) ^ (uint)cell.y;
         }
 
+        /// <summary>
+        /// Whether built lines (points at most 4 m apart) run along a planned piece its whole length: every point inside its two
+        /// end joints lies on one of them. One point near a joint isn't enough, since the neighbouring pieces built there reach it too.
+        /// </summary>
+        public static bool Covered(PlannedPiece piece, IReadOnlyList<float3[]> lines, float reach = 3f)
+        {
+            float length = math.distance(piece.Start, piece.StartControl) + math.distance(piece.StartControl, piece.EndControl) + math.distance(piece.EndControl, piece.End);
+            int steps = math.max(2, (int)math.ceil(length / 4f));
+            // Lines with a point near the piece's box: a line passing within reach has a point within reach + 4 m.
+            float2 low = math.min(math.min(piece.Start.xz, piece.End.xz), math.min(piece.StartControl.xz, piece.EndControl.xz)) - reach - 4f;
+            float2 high = math.max(math.max(piece.Start.xz, piece.End.xz), math.max(piece.StartControl.xz, piece.EndControl.xz)) + reach + 4f;
+            var near = new List<float3[]>();
+            foreach (var line in lines)
+                foreach (var point in line)
+                    if (math.all(point.xz >= low) && math.all(point.xz <= high)) { near.Add(line); break; }
+            var one = new float3[1];
+            for (int step = 1; step < steps; step++)
+            {
+                one[0] = Bezier(piece.Start, piece.StartControl, piece.EndControl, piece.End, step / (float)steps);
+                bool on = false;
+                foreach (var line in near) if (OnLine(one, line, reach)) { on = true; break; }
+                if (!on) return false;
+            }
+            return true;
+        }
+
         public enum Kind { Ours, Merged, City }
 
         /// <summary>

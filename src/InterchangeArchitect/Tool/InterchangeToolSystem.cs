@@ -114,7 +114,9 @@ namespace InterchangeArchitect.Tool
         {
             try
             {
-                State.Stage = ToolStage.Closed;
+                // A build runs on without the tool: its stages call back to finish it, keep its undo record and put the ground back
+                // if the game refuses it, and the panel stays to show how it went.
+                if (State.Stage != ToolStage.Building) State.Stage = ToolStage.Closed;
                 if (IsActive) m_ToolSystem.activeTool = m_DefaultToolSystem;
                 Touch();
             }
@@ -507,8 +509,9 @@ namespace InterchangeArchitect.Tool
             State.Corners = corners.Count;
             State.AreaClosed = areaClosed;
             State.AreaSquareMetres = corners.Count >= 3 ? math.abs(SiteGeometry.SignedArea(corners)) : 0f;
-            if (!IsActive) State.Stage = ToolStage.Closed;
-            else if (State.Stage == ToolStage.Building || State.Stage == ToolStage.Built) { }
+            if (State.Stage == ToolStage.Building) { }
+            else if (!IsActive) State.Stage = ToolStage.Closed;
+            else if (State.Stage == ToolStage.Built) { }
             else if (planTask != null) State.Stage = ToolStage.Planning;
             else if (Plan != null && Plan.Buildable) State.Stage = ToolStage.Planned;
             else if (State.Stage != ToolStage.Failed || corners.Count == 0) State.Stage = ToolStage.Drawing;
@@ -546,6 +549,9 @@ namespace InterchangeArchitect.Tool
             State.Designs = designs.Count;
             if (buildable)
             {
+                // An alternative can leave out other ends or ramps than the best: its own text, not the best's.
+                State.Summary = shown.SummaryLine;
+                State.Messages = shown.Messages.Concat(shown.LeftOut).Distinct().ToArray();
                 var (ramps, bridges, levels) = InterchangeArchitect.Build.BuildChecks.Count(shown);
                 State.Ramps = ramps;
                 State.Bridges = bridges;

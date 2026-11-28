@@ -237,7 +237,7 @@ namespace InterchangeArchitect.Core.Design
             return strand;
         }
 
-        private static float OneWayWidth(Carriageway carriage) => Standards.OneWayWidth(carriage.Lanes);
+        private static float OneWayWidth(Carriageway carriage) => carriage.BuiltWidth;
 
         private static string CarriagePrefab(Carriageway carriage) => carriage.Approach != null ? Layout.OneWayPrefab(carriage.Lanes) : carriage.Prefab;
 

@@ -287,7 +287,13 @@ namespace InterchangeArchitect.Core.Design
             plan.Unconnected.AddRange(best.Unconnected);
             plan.LeftOut.AddRange(best.LeftOut);
             plan.Alternatives.AddRange(best.Alternatives);
-            plan.SummaryLine = string.Format(CultureInfo.InvariantCulture, "{0}, {1}: {2}.", ends, Planner.Count(plan.Movements.Count, "way") + " through", plan.Label);
+            plan.SummaryLine = Search.Summary(ends, plan);
+            // Next design shows an alternative's own text, so each carries the site's messages and its own summary.
+            foreach (var alternative in plan.Alternatives)
+            {
+                alternative.SummaryLine = Search.Summary(ends, alternative);
+                alternative.Messages.InsertRange(0, site.Messages);
+            }
         }
 
         // ── the interchange ──
@@ -857,7 +863,7 @@ namespace InterchangeArchitect.Core.Design
                 float radius = Modes.DesignRadius(a.Class, standards), least = Modes.LeastRadius(a.Class);
                 paths[k] = layout.Through(from, to, role, radius, least);
                 if (paths[k] == null) return null;
-                float half = Standards.OneWayWidth(from.Lanes) * 0.5f;
+                float half = from.BuiltWidth * 0.5f;
                 if (layout.Clear(paths[k], half, -1, -1, 0f, -1, -1, 0f, out _) != null) return null;
             }
             var link = new Link { From = a, To = b, Words = Words(a.Class) };
@@ -866,7 +872,7 @@ namespace InterchangeArchitect.Core.Design
             {
                 var (from, to) = pairs[k];
                 var strand = a.Class == LegClass.Highway ? Grammar.MainlineAlong(layout, from, to, paths[k], corridor)
-                    : layout.AddStrand(role, paths[k], layout.EndNode(from), layout.EndNode(to), from.Lanes, Standards.OneWayWidth(from.Lanes), from.Prefab, corridor);
+                    : layout.AddStrand(role, paths[k], layout.EndNode(from), layout.EndNode(to), from.Lanes, from.BuiltWidth, from.Prefab, corridor);
                 strand.EndPrefab = to.Prefab;
                 strand.Class = a.Class;
                 strand.Grade = Modes.DesignGrade(a.Class, standards);

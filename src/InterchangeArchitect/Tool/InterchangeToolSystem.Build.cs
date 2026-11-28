@@ -330,9 +330,18 @@ namespace InterchangeArchitect.Tool
             {
                 if (run == null || !run.Removing) return;
                 Log("removal: " + removal.Summary);
-                run.Report.Add(removal.Removed == removal.Requested ? $"Removed {BuildChecks.Words(removal.Requested, "road piece")}."
-                    : $"Removed {removal.Removed} of {BuildChecks.Words(removal.Requested, "road piece")}; the rest were already gone.");
-                var undo = LastBuild?.Undo;
+                var record = LastBuild;
+                if (!removal.Applied || removal.Removed < removal.Requested)
+                {
+                    // The ground stays under what still stands, and the record keeps it so Remove can try again.
+                    string why = removal.Applied ? $"Removed {removal.Removed} of {BuildChecks.Words(removal.Requested, "road piece")}." : "The removal stopped before the game applied it, so nothing changed.";
+                    if (removal.Applied && record != null) KeepStanding(record);
+                    run.Report.Add(why + " Press Remove last interchange again.");
+                    FinishBuild(false, "Not removed: " + why);
+                    return;
+                }
+                run.Report.Add($"Removed {BuildChecks.Words(removal.Requested, "road piece")}.");
+                var undo = record?.Undo;
                 if (undo == null) { AfterRemovingGround(null); return; }
                 State.Progress = 0.6f;
                 State.Summary = "Putting the ground back...";
@@ -340,6 +349,19 @@ namespace InterchangeArchitect.Tool
                 World.GetOrCreateSystemManaged<TerrainBuildSystem>().Begin(undo, AfterRemovingGround);
             }
             catch (Exception exception) { BuildFailed(exception, "The interchange could not be removed. The log has the details."); }
+        }
+
+        /// <summary>
+        /// After a removal the game applied only in part: the record keeps what still stands. Merged city ends were built back in
+        /// that Apply, so only their merged edges still standing stay, to be removed without building back a second time.
+        /// </summary>
+        private void KeepStanding(BuildRecord record)
+        {
+            bool Standing(Entity entity) => EntityManager.Exists(entity) && !EntityManager.HasComponent<Game.Common.Deleted>(entity);
+            record.Edges.AddRange(record.Merged.SelectMany(merged => merged.Edges));
+            record.Merged.Clear();
+            record.Edges.RemoveAll(entity => !Standing(entity));
+            record.Nodes.RemoveAll(entity => !Standing(entity));
         }
 
         private void AfterRemovingGround(TerrainBuildReport ground)

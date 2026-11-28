@@ -23,6 +23,9 @@ namespace InterchangeArchitect.Build
         public int Requested;
         public int Removed;
         public int Rebuilt;
+
+        /// <summary>The game applied the removal (and the rebuilds with it); false when it stopped before, so nothing changed.</summary>
+        public bool Applied;
         public string Summary = "";
     }
 
@@ -36,6 +39,7 @@ namespace InterchangeArchitect.Build
         private List<Entity> _targets;
         private List<MergedEnd> _rebuilds;
         private int _cursor, _activationFrame, _emittedFrame = -1, _applyFrame = -1;
+        private bool _applied;
         private Action<RemoveBuildReport> _whenDone;
 
         public bool Busy { get; private set; }
@@ -63,6 +67,8 @@ namespace InterchangeArchitect.Build
             foreach (var merged in _rebuilds) _targets.AddRange(merged.Edges);
             _cursor = 0;
             _emittedFrame = _applyFrame = -1;
+            // Nothing to remove is done already.
+            _applied = _targets.Count == 0;
             try
             {
                 if (_targets.Count == 0) { Finish("nothing to remove"); return; }
@@ -108,7 +114,11 @@ namespace InterchangeArchitect.Build
                     return;
                 }
                 if (frame - _applyFrame == 4) DestroyOwnDefinitions();
-                if (frame - _applyFrame >= 20) Finish(_tool.LastAppliedFrame >= _applyFrame ? "applied" : "the build tool never handed Apply to the game");
+                if (frame - _applyFrame >= 20)
+                {
+                    _applied = _tool.LastAppliedFrame >= _applyFrame;
+                    Finish(_applied ? "applied" : "the build tool never handed Apply to the game");
+                }
             }
             catch (Exception exception)
             {
@@ -203,7 +213,7 @@ namespace InterchangeArchitect.Build
             catch (Exception exception) { Mod.Logger.Warn("Interchange Architect removal: definition cleanup failed: " + exception.Message); }
             try { _tool.Restore(); }
             catch (Exception exception) { Mod.Logger.Warn("Interchange Architect removal: restoring the previous tool failed: " + exception.Message); }
-            var report = new RemoveBuildReport { Requested = _targets?.Count ?? 0, Rebuilt = _rebuilds?.Count ?? 0 };
+            var report = new RemoveBuildReport { Requested = _targets?.Count ?? 0, Rebuilt = _applied ? _rebuilds?.Count ?? 0 : 0, Applied = _applied };
             try { foreach (var target in _targets ?? new List<Entity>()) if (Gone(target)) report.Removed++; }
             catch (Exception exception) { Mod.Logger.Warn("Interchange Architect removal: counting what is gone failed: " + exception.Message); }
             report.Summary = $"Interchange Architect removal: {report.Removed} of {report.Requested} gone, {report.Rebuilt} city road ends built back; {details}.";

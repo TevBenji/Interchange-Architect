@@ -511,7 +511,7 @@ namespace InterchangeArchitect.Build
         private void FindBuilt(NetBuildReport report)
         {
             var coverage = new BuildChecks.PlanCoverage(_order.Pieces);
-            var covered = new HashSet<int>();
+            var builtLines = new List<float3[]>();
             var ours = new HashSet<Entity>();
             var appearedNodes = new List<Entity>();
             // City roads the game made anew: wholly city (renewed) or partly ours (merged with one of our pieces).
@@ -525,11 +525,7 @@ namespace InterchangeArchitect.Build
                 int steps = math.max(8, (int)math.ceil(MathUtils.Length(curve) / 4f));
                 var samples = new List<float3>();
                 for (int step = 0; step <= steps; step++) samples.Add(MathUtils.Position(curve, step / (float)steps));
-                foreach (var sample in samples)
-                {
-                    int piece = coverage.Nearest(sample);
-                    if (piece >= 0) covered.Add(piece);
-                }
+                builtLines.Add(samples.ToArray());
                 var kind = BuildChecks.Classify(coverage.Fraction(samples));
                 if (kind == BuildChecks.Kind.Ours) { ours.Add(entity); report.Edges.Add(entity); }
                 else cityNew.Add((entity, samples, kind == BuildChecks.Kind.Merged));
@@ -575,9 +571,9 @@ namespace InterchangeArchitect.Build
                 foreach (var connected in EntityManager.GetBuffer<ConnectedEdge>(node, true)) allOurs &= ours.Contains(connected.m_Edge);
                 if (allOurs) report.Nodes.Add(node);
             }
-            // A planned piece counts as built when something built runs along it, since the game cuts and merges pieces.
-            for (int index = 0; index < _order.Pieces.Count; index++)
-                if (covered.Contains(index)) report.Built++;
+            // A planned piece counts as built when new edges run along all of it, since the game cuts and merges pieces.
+            foreach (var piece in _order.Pieces)
+                if (BuildChecks.Covered(piece, builtLines)) report.Built++;
             var mergedEdges = new HashSet<Entity>();
             foreach (var open in _openEnds) mergedEdges.Add(open.Edge);
             foreach (var pair in _cityEdgesBefore)
