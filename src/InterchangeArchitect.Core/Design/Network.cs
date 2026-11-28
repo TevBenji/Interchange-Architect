@@ -1173,7 +1173,7 @@ namespace InterchangeArchitect.Core.Design
                 // each first on the plain stretch outside the core's ramps, then further in.
                 Strand placedOn = null, placedOff = null;
                 Leg hostOn = null, hostOff = null;
-                // The three nearest neighbours at most: a slip road to a highway across the site would swing round the core.
+                // The three nearest neighbours at most (all within MostShareDegrees): further ones cost time and never fitted.
                 for (int h = 0; h < hosts.Count && h < 3 && (placedOn == null || placedOff == null); h++)
                 {
                     var (_, host, roadIn, roadOut) = hosts[h];
