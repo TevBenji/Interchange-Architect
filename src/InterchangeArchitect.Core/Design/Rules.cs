@@ -99,6 +99,12 @@ namespace InterchangeArchitect.Core.Design
                     }
                 }
 
+            // Height: no deck higher over the ground than the game builds a road (its elevation range, GAME-FACTS 1).
+            for (int i = 0; i < pieces.Count; i++)
+                if (math.max(pieces[i].StartElevation, pieces[i].EndElevation) > Modes.HighestElevation(pieces[i].Class) + 0.5f)
+                { Blame(i); Mark(string.Format(CultureInfo.InvariantCulture, "a deck at {0} is {1:0} m over the ground (the game builds it at most {2:0} m up)",
+                    At(pieces[i].Start), math.max(pieces[i].StartElevation, pieces[i].EndElevation), Modes.HighestElevation(pieces[i].Class))); }
+
             // Pillars: an elevated node never stands on a road below (GAME-FACTS 5).
             for (int jointIndex = 0; jointIndex < joints.Count; jointIndex++)
             {

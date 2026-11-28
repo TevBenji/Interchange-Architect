@@ -51,8 +51,19 @@ namespace InterchangeArchitect.Core.Design
         /// <summary>The steepest the planner goes where the land leaves no choice: 90% of the game's limit, as the test runner's sites.</summary>
         public const float SteepestGrade = 0.18f;
 
-        /// <summary>The most road levels one design may stack at its busiest point (fewer under Low profile).</summary>
-        public const int MostLevels = 5;
+        /// <summary>
+        /// The highest a vanilla road may be built over the ground: PlaceableNetData's elevation range is −50..50 m for every
+        /// vanilla road and ±100 m for Road Builder roads (GAME-FACTS 1). The ramps are vanilla one-way highways, so 50 m.
+        /// The tallest pillar the game stands under a deck was not measured.
+        /// </summary>
+        public const float HighestElevation = 50f;
+
+        /// <summary>
+        /// The most road levels one design may stack at its busiest point: no fixed design maximum (TevBenji, 28 November),
+        /// only the game's own: one level on the ground and one every crossing gap (8 m plus the 0.4 m planning margin) up
+        /// to <see cref="HighestElevation"/>, so 6. Fewer still score better (Term.Levels); Low profile keeps to 3.
+        /// </summary>
+        public const int MostLevels = 1 + (int)(HighestElevation / (CrossingGap + 0.4f));
 
         public static int MostLevelsFor(Priority priority) => priority == Priority.LowProfile ? 3 : MostLevels;
 

@@ -4,13 +4,19 @@ using Unity.Mathematics;
 
 namespace InterchangeArchitect.Core.Design
 {
-    /// <summary>How a fan's left turns are made: tight flyovers, wide sweeping ones, or loops where a loop's turn fits.</summary>
-    internal enum FanStyle { None, Tight, Sweep, Loops }
+    /// <summary>
+    /// How highway legs beyond the core are joined: each with a fan of its own ramps whose left turns are tight flyovers, wide
+    /// sweeping ones or loops where a loop's turn fits; or (Bundle) sharing a neighbour's approach, with ramps of its own only
+    /// for the ways the shared approach can't take (as two motorways merge before a big interchange and part after it).
+    /// </summary>
+    internal enum FanStyle { None, Tight, Sweep, Loops, Bundle }
 
     internal static partial class Network
     {
         /// <summary>Highway legs beyond the core's that each get a fan of their own ramps; with more, they join by spurs.</summary>
         private const int MostFans = 2;
+
+        internal static bool SpineStraight;
 
         /// <summary>A fan's ramp pays this much per road it crosses, so it keeps out of the busy middle where it can.</summary>
         private const float FanCrossingCost = 160f;
@@ -44,7 +50,7 @@ namespace InterchangeArchitect.Core.Design
             foreach (var leg in fans)
             {
                 var targets = new List<Leg>(core);
-                targets.Sort((a, b) => Grammar.Turn(leg, b).CompareTo(Grammar.Turn(leg, a)));
+                targets.Sort((a, b) => SpineStraight ? math.abs(Grammar.Turn(leg, a)).CompareTo(math.abs(Grammar.Turn(leg, b))) : Grammar.Turn(leg, b).CompareTo(Grammar.Turn(leg, a)));
                 foreach (var target in targets)
                 {
                     if (dropped.ContainsKey((leg.In.End, target.In.End))) continue;
@@ -52,7 +58,7 @@ namespace InterchangeArchitect.Core.Design
                     if (spine != null) { spines.Add((spine, leg.In.Lanes, true)); break; }
                 }
                 var sources = new List<Leg>(core);
-                sources.Sort((a, b) => Grammar.Turn(b, leg).CompareTo(Grammar.Turn(a, leg)));
+                sources.Sort((a, b) => SpineStraight ? math.abs(Grammar.Turn(a, leg)).CompareTo(math.abs(Grammar.Turn(b, leg))) : Grammar.Turn(b, leg).CompareTo(Grammar.Turn(a, leg)));
                 foreach (var source in sources)
                 {
                     if (dropped.ContainsKey((source.In.End, leg.In.End))) continue;
@@ -90,9 +96,8 @@ namespace InterchangeArchitect.Core.Design
         }
 
         /// <summary>
-        /// More highway legs than one interchange joins within five levels: the two with the most room round them get ramps of
-        /// their own (a whole highway crossing the core when two face each other), one more highway may carry straight on
-        /// through it (the straightest pair; every level over five would be another), and the rest are left as they are.
+        /// More highway legs than get fans: the two with the most room round them get ramps of their own (a whole highway
+        /// crossing the core when two face each other); the rest share a neighbour's approach instead (<see cref="Spurs"/>).
         /// </summary>
         private static void Crowd(Site site, Attempt attempt, HashSet<Leg> used)
         {
@@ -103,13 +108,60 @@ namespace InterchangeArchitect.Core.Design
             if (extra.Count <= MostFans || highways.Count - extra.Count < 3) return;
             var chosen = ChooseFans(extra, highways);
             foreach (var leg in extra) if (!chosen.Contains(leg)) attempt.Passing.Add(leg);
-            Leg keepA = null, keepB = null;
-            float straightest = -0.85f;
-            foreach (var a in attempt.Passing)
-                foreach (var b in attempt.Passing)
-                    if (a.Index < b.Index && math.dot(a.Heading, b.Heading) < straightest) { straightest = math.dot(a.Heading, b.Heading); keepA = a; keepB = b; }
-            foreach (var leg in attempt.Passing)
-                if (leg != keepA && leg != keepB) { used.Add(leg); attempt.Left[leg] = Crowded(site); }
+        }
+
+        /// <summary>
+        /// A way between two highway legs that turns back more than this is left out: the two leave the area side by side, and
+        /// a ramp between them would double back on itself (TevBenji: leave out what makes no sense, with the reason).
+        /// </summary>
+        private const float TurnBackDegrees = 150f;
+
+        /// <summary>The highway whose approach a leg shares in the end (the leg itself when it shares none).</summary>
+        private static Leg Root(Attempt attempt, Leg leg)
+        {
+            for (int depth = 0; depth < 64 && attempt.Shares.TryGetValue(leg, out var host); depth++) leg = host;
+            return leg;
+        }
+
+        /// <summary>
+        /// Every way between two joined highway legs that the roads placed don't serve yet gets a ramp of its own (right turns
+        /// first, then left turns), from a road carrying only the first leg's traffic to one carrying only traffic to the
+        /// other: the ways between legs that share an approach, and anything the core's ramps can't take. A way that turns
+        /// back on itself is left out with its reason, as is a ramp that doesn't fit.
+        /// </summary>
+        private static void Fill(Site site, Attempt attempt, Dictionary<(int, int), string> dropped, Dictionary<(int, int), int> retries, FanStyle style)
+        {
+            var layout = attempt.Layout;
+            var joined = new List<Leg>();
+            foreach (var leg in site.Legs)
+                if (leg.Class == LegClass.Highway && !leg.KeptTwoWay && OpenEndNode(layout, leg.In.End) >= 0 && OpenEndNode(layout, leg.Out.End) >= 0) joined.Add(leg);
+            var movements = new List<(float Turn, Leg From, Leg To)>();
+            foreach (var from in joined)
+                foreach (var to in joined)
+                    if (from != to) movements.Add((Grammar.Turn(from, to), from, to));
+            movements.Sort((a, b) => a.Turn != b.Turn ? a.Turn.CompareTo(b.Turn) : a.From.Index != b.From.Index ? a.From.Index.CompareTo(b.From.Index) : a.To.Index.CompareTo(b.To.Index));
+            var fill = style == FanStyle.Bundle ? FanStyle.Loops : style;
+            foreach (var (turn, from, to) in movements)
+            {
+                if (attempt.Explained.Contains((from.In.End, to.In.End)) || Reaches(layout, from, to)) continue;
+                // On a big site only the ways between highways sharing one approach (the core and the fans serve the rest; a
+                // ramp for every pair of ten highways would never find its levels).
+                if (joined.Count > 6 && Root(attempt, from) != Root(attempt, to)) continue;
+                string words = "from the highway from the " + Compass(site, from) + " to the highway to the " + Compass(site, to);
+                if (math.abs(turn) > TurnBackDegrees)
+                {
+                    attempt.LeftOut.Add(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                        "Left out: {0}. The two leave the area side by side, so the way between them turns back {1:0}°, nearly a U-turn; nobody drives it through here.", words, math.abs(turn)));
+                    attempt.Explained.Add((from.In.End, to.In.End));
+                    continue;
+                }
+                // Fewer options than a fan's own ramps: many-highway sites ask this for every way the shared approaches miss.
+                if (dropped.TryGetValue((from.In.End, to.In.End), out string why) || FanRamp(site, attempt, from, to, fill, Tries(retries, from, to), out why, 6) == null)
+                {
+                    attempt.LeftOut.Add("Left out: " + words + ". " + Sentence(why ?? "its ramp doesn't fit beside the others"));
+                    attempt.Explained.Add((from.In.End, to.In.End));
+                }
+            }
         }
 
         /// <summary>
@@ -157,7 +209,109 @@ namespace InterchangeArchitect.Core.Design
         private static bool Reaches(Layout layout, Leg from, Leg to)
         {
             int start = OpenEndNode(layout, from.In.End), finish = OpenEndNode(layout, to.Out.End);
-            return start >= 0 && finish >= 0 && !float.IsPositiveInfinity(layout.Travel(start, finish));
+            return start >= 0 && finish >= 0 && Reachable(layout, start)[finish];
+        }
+
+        /// <summary>
+        /// Every node traffic can get to from one node along the roads placed (one-way roads their way): one walk over the
+        /// roads, not a shortest-route search, as many-highway sites ask it hundreds of times.
+        /// </summary>
+        private static bool[] Reachable(Layout layout, int from)
+        {
+            var next = new List<int>[layout.Nodes.Count];
+            for (int i = 0; i < next.Length; i++) next[i] = new List<int>();
+            var stops = new List<(float Station, int Node)>();
+            foreach (var strand in layout.Strands)
+            {
+                stops.Clear();
+                stops.Add((0f, strand.StartNode));
+                foreach (var attachment in strand.Attachments) stops.Add((attachment.Station, attachment.Node));
+                stops.Add((strand.Path.Length, strand.EndNode));
+                for (int i = 0; i + 1 < stops.Count; i++)
+                {
+                    next[stops[i].Node].Add(stops[i + 1].Node);
+                    if (strand.TwoWay) next[stops[i + 1].Node].Add(stops[i].Node);
+                }
+            }
+            var seen = new bool[next.Length];
+            var queue = new Queue<int>();
+            queue.Enqueue(from);
+            seen[from] = true;
+            while (queue.Count > 0)
+                foreach (int node in next[queue.Dequeue()])
+                    if (!seen[node]) { seen[node] = true; queue.Enqueue(node); }
+            return seen;
+        }
+
+        /// <summary>
+        /// Streets with no way onto the highways (the core is highways only): each highway leg gets a pair of slip roads to the
+        /// nearest street, half a diamond, off its road in before the core's first exit and back onto its road out after the
+        /// core's last entry. Its traffic reaches every street that way and every street reaches it, through the streets' own
+        /// junctions: the service connection that weaves the streets into the one structure.
+        /// </summary>
+        private static void Slips(Site site, Attempt attempt, Dictionary<(int, int), string> dropped)
+        {
+            var layout = attempt.Layout;
+            var standards = layout.Standards;
+            var streets = new List<Strand>();
+            foreach (var strand in layout.Strands)
+            {
+                if (strand.Role == Role.Crossroad) return;
+                if (strand.Role == Role.Street && strand.TwoWay) streets.Add(strand);
+            }
+            if (streets.Count == 0) return;
+            foreach (var leg in site.Legs)
+            {
+                if (leg.Class != LegClass.Highway || leg.KeptTwoWay || dropped.ContainsKey((leg.In.End, -9))) continue;
+                Strand roadIn = RoadIn(layout, leg), roadOut = RoadOut(layout, leg);
+                if (roadIn == null || roadOut == null) continue;
+                // Already joined both ways to a street (a diamond where one crosses it): nothing to add.
+                int legIn = OpenEndNode(layout, leg.In.End), legOut = OpenEndNode(layout, leg.Out.End);
+                var fromLeg = Reachable(layout, legIn);
+                bool reachesStreet = false, reachedFromStreet = false;
+                foreach (var other in streets)
+                {
+                    reachesStreet |= fromLeg[other.StartNode];
+                    reachedFromStreet |= !reachedFromStreet && Reachable(layout, other.StartNode)[legOut];
+                }
+                if (reachesStreet && reachedFromStreet) continue;
+                float firstExit = roadIn.Path.Length, lastEntry = 0f;
+                foreach (var attachment in roadIn.Attachments) if (attachment.Kind != NodeKind.LaneChange) firstExit = math.min(firstExit, attachment.Station);
+                foreach (var attachment in roadOut.Attachments) if (attachment.Kind != NodeKind.LaneChange) lastEntry = math.max(lastEntry, attachment.Station);
+                // The street nearest the plain stretch of the leg's approach, at a free place on it.
+                float2 aim = roadIn.Path.PointAt(math.min(firstExit, roadIn.Path.Length) * 0.5f);
+                Strand street = null;
+                float station = 0f, nearest = 450f;
+                foreach (var candidate in streets)
+                    for (float at = JunctionGap; at <= candidate.Path.Length - JunctionGap; at += 10f)
+                    {
+                        float distance = math.distance(candidate.Path.PointAt(at), aim);
+                        if (distance < nearest && Free(layout, candidate, at)) { nearest = distance; street = candidate; station = at; }
+                    }
+                if (street == null) continue;
+                float2 point = street.Path.PointAt(station);
+                int side = Plan.Cross(Plan.Direction(street.Path.AngleAt(station)), aim - point) > 0f ? 1 : -1;
+                int share = 300 + leg.Index;
+                float from = math.max(JunctionGap, station - 60f), to = math.min(street.Path.Length - JunctionGap, station + 60f);
+                string words = "the highway from the " + Compass(site, leg);
+                var off = new RampSpec { Name = "the slip road off " + words, Form = RampForm.Diagonal, Role = Role.Diagonal, Radius = standards.ServiceRampRadius, CrossingCost = 200f };
+                off.Start = Anchor.Exit(roadIn.Id, roadIn.SplitStart + 30f, firstExit);
+                off.End = Anchor.Terminal(street.Id, from, to, side, share, 1);
+                var onto = new RampSpec { Name = "the slip road onto " + words.Replace("from the", "to the"), Form = RampForm.Diagonal, Role = Role.Diagonal, Radius = standards.ServiceRampRadius, CrossingCost = 200f };
+                onto.Start = Anchor.Terminal(street.Id, from, to, side, share, 1);
+                onto.End = Anchor.Entry(roadOut.Id, lastEntry, roadOut.Path.Length - roadOut.SplitEnd - 30f);
+                var link = new Link { From = leg, Words = "a slip road", Key = -9 };
+                foreach (var spec in new[] { off, onto })
+                {
+                    Grammar.Resolve(layout, street, spec.Start, true);
+                    Grammar.Resolve(layout, street, spec.End, false);
+                    var ramp = layout.Place(spec);
+                    if (ramp == null) { Note($"slip {Compass(site, leg)}: {layout.Failure}"); layout.Failure = null; continue; }
+                    ramp.Class = LegClass.Highway;
+                    link.Strands.Add(ramp.Id);
+                }
+                if (link.Strands.Count > 0) { attempt.Links.Add(link); attempt.Slips++; }
+            }
         }
 
         /// <summary>
@@ -165,7 +319,7 @@ namespace InterchangeArchitect.Core.Design
         /// off a road carrying only its traffic; into the other's open end when its outbound road isn't placed yet (an outbound
         /// spine), or onto a road carrying traffic only to it.
         /// </summary>
-        private static Strand FanRamp(Site site, Attempt attempt, Leg from, Leg to, FanStyle style, int retry, out string why)
+        private static Strand FanRamp(Site site, Attempt attempt, Leg from, Leg to, FanStyle style, int retry, out string why, int most = 12)
         {
             why = null;
             var layout = attempt.Layout;
@@ -196,7 +350,7 @@ namespace InterchangeArchitect.Core.Design
                     if (s >= starts.Count || e >= ends.Count || s >= FanHosts || e >= FanHosts) continue;
                     foreach (var f in forms) options.Add((f, s, e));
                 }
-            for (int k = 0; k < options.Count && k < 12; k++)
+            for (int k = 0; k < options.Count && k < most; k++)
             {
                 var (f, s, e) = options[(k + retry) % options.Count];
                 var role = f == RampForm.Loop ? Role.Loop : f == RampForm.Direct ? Role.Direct : Role.SemiDirect;

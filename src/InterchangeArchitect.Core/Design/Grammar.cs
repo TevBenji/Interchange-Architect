@@ -255,7 +255,8 @@ namespace InterchangeArchitect.Core.Design
             // ponytail: every ramp is one lane, so a wide stem drops lanes before its fork (scored as lane changes); multi-lane
             // connectors with auxiliary lanes are the upgrade when wide highways need the capacity.
             int drops = math.max(0, leg.In.Lanes - 2);
-            float reach = math.max(math.max(minimum, drops * spacing + 20f), toward);
+            // Room for every drop and a whole piece before the first, however near the fork has to be.
+            float reach = math.max(math.max(minimum, drops * spacing + minimum + 2f), toward);
             var inPath = (leg.In.Approach != null ? Path.From(leg.In.Node, leg.In.Approach.StartAngle).Then(leg.In.Approach) : Path.From(leg.In.Point, leg.In.Angle)).Line(reach);
             fork = layout.AddNode(NodeKind.Fork, inPath.EndPoint);
             var trunkIn = layout.AddStrand(Role.Trunk, inPath, layout.EndNode(leg.In), fork.Id, leg.In.Lanes, OneWayWidth(leg.In), CarriagePrefab(leg.In), corridor);
@@ -269,7 +270,7 @@ namespace InterchangeArchitect.Core.Design
             }
             // Outbound.
             int adds = math.max(0, leg.Out.Lanes - 2);
-            reach = math.max(math.max(minimum, adds * spacing + 20f), toward);
+            reach = math.max(math.max(minimum, adds * spacing + minimum + 2f), toward);
             float2 joinPoint = leg.Out.Point - Plan.Direction(leg.Out.Angle) * reach;
             var outPath = Path.From(joinPoint, leg.Out.Angle).Line(reach);
             if (leg.Out.Approach != null) outPath.Then(leg.Out.Approach);

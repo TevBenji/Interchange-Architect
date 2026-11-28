@@ -133,6 +133,9 @@ namespace InterchangeArchitect.Core.Design
         /// <summary>The longest raised piece the game builds of this class.</summary>
         public static float LongestRaisedPiece(LegClass kind) => FamilyOf(kind) == Family.Walk ? 36f : Standards.MaximumElevatedPiece;
 
+        /// <summary>The highest a piece of this class may be built over the ground: paths ±20 m, roads and tracks ±50 m (GAME-FACTS 1, 10).</summary>
+        public static float HighestElevation(LegClass kind) => FamilyOf(kind) == Family.Walk ? 20f : Standards.HighestElevation;
+
         /// <summary>
         /// Deck to deck over a crossing, by what goes over what: 8 m between roads (GAME-FACTS 2); a path 6.8 m over a road
         /// (the game's least 6.3 m and half a metre) and 3 m over a path; a road 5.5 m over a path (its 1.75 m underside and

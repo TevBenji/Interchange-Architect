@@ -106,6 +106,12 @@ namespace InterchangeArchitect.Core.Design
         /// <summary>Exit or entry on a ramp that splits in two or takes another in (a fork or join, either side, FR-6 "shared exit then split").</summary>
         public bool Splits;
 
+        /// <summary>
+        /// Exit or entry where two highways part or join (a shared approach): kept from the host's other ramps only by what
+        /// the game needs to build both (their leads and a piece), not by a whole weave, which no drawn area would hold.
+        /// </summary>
+        public bool Highways;
+
         /// <summary>Exit or entry: the lead turns back alongside the host once clear of it (a collector road), instead of running off.</summary>
         public bool Parallel;
 
@@ -563,7 +569,8 @@ namespace InterchangeArchitect.Core.Design
                 {
                     var host = Strands[anchor.Host];
                     bool exit = anchor.Kind == AnchorKind.Exit;
-                    float total = exit ? Standards.ExitLead : Standards.EntryLead;
+                    // Two highways part or join like a fork's branches, not like a slip road's taper.
+                    float total = anchor.Highways ? Standards.ForkLead : exit ? Standards.ExitLead : Standards.EntryLead;
                     float clear = host.HalfWidth + clearHalfWidth + 1.5f;
                     float margin = Standards.MinimumPiece(host.Width) + 2f;
                     float from = math.max(anchor.From, host.SplitStart + margin), to = math.min(anchor.To, host.Path.Length - host.SplitEnd - margin);
@@ -803,8 +810,8 @@ namespace InterchangeArchitect.Core.Design
             crossings = 0;
             // Cheapest checks first: noses' spacing needs no geometry at all.
             bool isLoop = spec.Form == RampForm.Loop;
-            if (spec.Start.Kind == AnchorKind.Exit && !Spacing(spec.Start.Host, start.Station, true, isLoop, start.Lead)) return "too close to another ramp";
-            if (spec.End.Kind == AnchorKind.Entry && !Spacing(spec.End.Host, end.Station, false, isLoop, end.Lead)) return "too close to another ramp";
+            if (spec.Start.Kind == AnchorKind.Exit && !Spacing(spec.Start.Host, start.Station, true, isLoop, start.Lead, -1, spec.Start.Highways)) return "too close to another ramp";
+            if (spec.End.Kind == AnchorKind.Entry && !Spacing(spec.End.Host, end.Station, false, isLoop, end.Lead, -1, spec.End.Highways)) return "too close to another ramp";
             if (spec.Start.Kind == AnchorKind.Terminal && !TerminalSpacing(spec.Start.Host, start)) return "too close to another junction";
             if (spec.End.Kind == AnchorKind.Terminal && !TerminalSpacing(spec.End.Host, end)) return "too close to another junction";
             // Room to climb from each end: past its lead (no piece ends there) and a piece, then the climb itself.
@@ -836,6 +843,7 @@ namespace InterchangeArchitect.Core.Design
             }
 
             var crossingsAt = new List<(float Station, float Window)>();
+            var pillarless = new List<(float Station, float Reach)>();
             var close = new List<int>();
             var closeRole = new List<Role>();
             float reach = halfWidth + 13f;
@@ -861,6 +869,9 @@ namespace InterchangeArchitect.Core.Design
                         if (sine < math.sin(math.radians(Standards.MinimumCrossingDegrees))) return "it would cross " + Words(strand.Role) + " too shallowly";
                         float station = math.lerp(stations[i], stations[i + 1], along);
                         crossingsAt.Add((station, (halfWidth + strand.HalfWidth + 1f) / sine + Step));
+                        // Where it crosses over, no pillar of its own may stand within this of the crossing (GameShapes.PillarNeed).
+                        float cosine = math.sqrt(math.max(0f, 1f - sine * sine));
+                        pillarless.Add((station, (GameShapes.PillarNeed(strand.HalfWidth + 0.5f, 2f * halfWidth + 1f, new float2(1f, 0f), new float2(cosine, sine)) + 1f) / sine));
                         if ((climbStart > 0f && station < climbStart) || (climbEnd > 0f && station > length - climbEnd))
                         {
                             // Low here, so the other road must be the one above: not a main line, nor a ramp near its own ends.
@@ -893,6 +904,19 @@ namespace InterchangeArchitect.Core.Design
                 if (!explained) return "it would run too close to " + Words(closeRole[close.IndexOf(i)]);
             }
             crossings = crossingsAt.Count;
+            // Crossings so close together, or so shallow, that a deck over them would run further than the game builds one
+            // piece (80 m) with nowhere between for a pillar: the plan's pieces would break the game's limit later.
+            if (pillarless.Count > 0)
+            {
+                pillarless.Sort((x, y) => x.Station.CompareTo(y.Station));
+                float from = pillarless[0].Station - pillarless[0].Reach, to = pillarless[0].Station + pillarless[0].Reach;
+                foreach (var (station, reachOver) in pillarless)
+                {
+                    if (station - reachOver > to) { from = station - reachOver; to = station + reachOver; }
+                    else to = math.max(to, station + reachOver);
+                    if (to - from > Standards.MaximumElevatedPiece - 4f) return "it would cross roads too shallowly or too close together for a pillar between them";
+                }
+            }
             // A ramp never comes back across or beside itself (a bridge over its own lead is a costly, odd shape). Only a path
             // whose arcs turn more than half a circle in all can come back, so only those are looked at, cell by cell.
             float turning = 0f;
@@ -918,7 +942,7 @@ namespace InterchangeArchitect.Core.Design
             return null;
         }
 
-        private bool Spacing(int host, float station, bool exit, bool loop, float lead, int self = -1)
+        private bool Spacing(int host, float station, bool exit, bool loop, float lead, int self = -1, bool highways = false)
         {
             bool system = Site.Kind != SiteKind.Service4;
             var road = Strands[host];
@@ -936,6 +960,8 @@ namespace InterchangeArchitect.Core.Design
                 if (node == self) continue;
                 float gap = math.abs(other - station);
                 if (kind == NodeKind.LaneChange) { if (gap < math.max(Standards.LaneChangeSpacing * 0.5f, lead + piece)) return false; continue; }
+                // Two highways joining: room for both leads and a piece between, from any node on the road.
+                if (highways) { if (kind != NodeKind.Junction && kind != NodeKind.Terminal && gap < lead + LeadAt(node) + piece) return false; continue; }
                 if (kind != NodeKind.Diverge && kind != NodeKind.Merge) continue;
                 bool otherExit = kind == NodeKind.Diverge;
                 float need;
