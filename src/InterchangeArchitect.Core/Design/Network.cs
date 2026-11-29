@@ -597,6 +597,7 @@ namespace InterchangeArchitect.Core.Design
             why = null;
             var design = variant.Core;
             var attempt = new Attempt { Style = variant.Style };
+            Note("lay " + variant.Style + (design != null ? " round a core" : variant.Hub ? " round through highways" : ""));
             var used = new HashSet<Leg>();
             if (design != null)
             {
