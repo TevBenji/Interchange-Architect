@@ -877,6 +877,9 @@ namespace InterchangeArchitect.Core.Design
                         float station = math.lerp(stations[i], stations[i + 1], along);
                         crossingsAt.Add((station, (halfWidth + strand.HalfWidth + 1f) / sine + Step));
                         // Where it crosses over, no pillar of its own may stand within this of the crossing (GameShapes.PillarNeed).
+                        // Which road goes over is the levels' choice, made later, so every crossing counts here: counting only the
+                        // ground roads (where it is surely on top), the 50-end hilly mix found no network at all (29 November). A way
+                        // under is still open to the candidates this doesn't refuse.
                         float cosine = math.sqrt(math.max(0f, 1f - sine * sine));
                         pillarless.Add((station, (GameShapes.PillarNeed(strand.HalfWidth + 0.5f, 2f * halfWidth + 1f, new float2(1f, 0f), new float2(cosine, sine)) + 1f) / sine));
                         if ((climbStart > 0f && station < climbStart) || (climbEnd > 0f && station > length - climbEnd))

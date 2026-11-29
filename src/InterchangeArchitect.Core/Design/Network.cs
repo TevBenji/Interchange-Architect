@@ -171,7 +171,13 @@ namespace InterchangeArchitect.Core.Design
             Note($"core {clock.ElapsedMilliseconds} ms");
             var variants = new List<Variant>();
             if (core != null)
-                for (int i = 0; i < core.Solved.Count && variants.Count < CoreDesigns + 2; i++) variants.Add(new Variant { Core = core.Solved[i] });
+            {
+                // Highways beyond the core share approaches, and the ways the shared approaches miss get ramps (Fill, Bundle).
+                // ponytail: not past MostFilled legs beyond the core: there the ramps took the 50-highway site 166 s instead of
+                // 15 s and served no more ways (29 November); its missed ways are listed. A cheaper fill for those is the upgrade.
+                var style = FanLegs(site, core) <= MostFilled ? FanStyle.Bundle : FanStyle.None;
+                for (int i = 0; i < core.Solved.Count && variants.Count < CoreDesigns + 2; i++) variants.Add(new Variant { Core = core.Solved[i], Style = style });
+            }
             int straight = ThroughPairs(site.Legs, float2.zero, false).Count;
             // One highway: it runs straight through (roads join it by diamonds).
             if (core == null && highways == 2 && straight > 0) variants.Add(new Variant { Through = 1 });
@@ -387,6 +393,9 @@ namespace InterchangeArchitect.Core.Design
             return null;
         }
 
+        /// <summary>Highway legs beyond the core whose missed ways still get ramps of their own (Fill); more are listed.</summary>
+        internal static int MostFilled = 6;
+
         /// <summary>Tests' switch: only this way of joining highways beyond the core (None: every way).</summary>
         internal static FanStyle OnlyStyle;
 
@@ -557,7 +566,7 @@ namespace InterchangeArchitect.Core.Design
                 var built = Materialise(site, core, design, attempt);
                 built.Metrics["levels"] = stacked;
                 if (variant.Hub) built.Score = HubCost(attempt, stacked, site.Request.Priority);
-                else if (variant.Style != FanStyle.None) built.Score = FanCost(attempt, design, weights, stacked);
+                else if (variant.Style != FanStyle.None && design != null) built.Score = FanCost(attempt, design, weights, stacked);
                 var culprits = new HashSet<int>();
                 timer.Restart();
                 var broken = Rules.Check(site.Request, built, culprits);
@@ -1711,9 +1720,12 @@ namespace InterchangeArchitect.Core.Design
                 fanWords = FanWords(attempt, layout);
                 built.Description = attempt.CoreDescription + " for the highways that cross; " + fanWords + (more ? "; " + network : "");
                 built.DesignKey += " fan " + attempt.Style;
-                // The structure's own measure, not the core's alone.
-                var whole = Score.Measure(layout, attempt.Crossings, design.Design);
-                for (int term = 0; term < whole.Length; term++) built.Metrics[Score.Names[term]] = whole[term];
+                // The structure's own measure, not the core's alone (a core made of through highways alone has no design to measure by).
+                if (design != null)
+                {
+                    var whole = Score.Measure(layout, attempt.Crossings, design.Design);
+                    for (int term = 0; term < whole.Length; term++) built.Metrics[Score.Names[term]] = whole[term];
+                }
             }
             built.Metrics["street links"] = streets;
             built.Metrics["path links"] = paths;

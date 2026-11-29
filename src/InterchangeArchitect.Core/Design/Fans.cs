@@ -144,9 +144,9 @@ namespace InterchangeArchitect.Core.Design
             foreach (var (turn, from, to) in movements)
             {
                 if (attempt.Explained.Contains((from.In.End, to.In.End)) || Reaches(layout, from, to)) continue;
-                // On a big site only the ways between highways sharing one approach (the core and the fans serve the rest; a
-                // ramp for every pair of ten highways would never find its levels).
-                if (joined.Count > 6 && Root(attempt, from) != Root(attempt, to)) continue;
+                // On a big site only the ways between a highway and the one whose approach it shares (the core serves the rest;
+                // a ramp for every pair of ten highways never found its levels and took minutes to find that out).
+                if (joined.Count > 6 && !(attempt.Shares.TryGetValue(from, out var fromHost) && fromHost == to) && !(attempt.Shares.TryGetValue(to, out var toHost) && toHost == from)) continue;
                 string words = "from the highway from the " + Compass(site, from) + " to the highway to the " + Compass(site, to);
                 if (math.abs(turn) > TurnBackDegrees)
                 {
@@ -155,6 +155,7 @@ namespace InterchangeArchitect.Core.Design
                     attempt.Explained.Add((from.In.End, to.In.End));
                     continue;
                 }
+                Note("fill " + words);
                 // Fewer options than a fan's own ramps: many-highway sites ask this for every way the shared approaches miss.
                 if (dropped.TryGetValue((from.In.End, to.In.End), out string why) || FanRamp(site, attempt, from, to, fill, Tries(retries, from, to), out why, 6) == null)
                 {
