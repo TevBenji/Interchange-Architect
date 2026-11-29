@@ -17,7 +17,7 @@ namespace InterchangeArchitect.Core.Design
     {
         private const float MaximumTurn = math.PI / 3f;
 
-        /// <summary>The shortest piece a street (or path, or track) starts with at its open end.</summary>
+        /// <summary>The shortest piece a street starts with at its open end.</summary>
         private const float StreetEndPiece = 40f;
 
         public static void Emit(Layout layout, List<Crossing> crossings, Ground ground, InterchangePlan plan)
@@ -76,7 +76,8 @@ namespace InterchangeArchitect.Core.Design
                 Room(0f, strand.StartNode);
                 Room(length, strand.EndNode);
                 // A street's first piece at its open end: the game folded 12-24 m ones (docs/PLANNER-REQUESTS 9, service4 sites).
-                if (strand.Class != LegClass.Highway)
+                // Motor roads only: a raised path's pieces stop at 36 m, so a footbridge link couldn't be cut at all.
+                if (Modes.IsStreet(strand.Class))
                     foreach (var (station, node) in new[] { (0f, strand.StartNode), (length, strand.EndNode) })
                         if (layout.Nodes[node].Kind == NodeKind.OpenEnd) rooms[station] = math.max(rooms[station], math.min(StreetEndPiece, length));
                 foreach (var attachment in strand.Attachments) Room(attachment.Station, attachment.Node);

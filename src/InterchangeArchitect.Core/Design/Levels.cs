@@ -266,20 +266,12 @@ namespace InterchangeArchitect.Core.Design
             failure = null;
             var strands = layout.Strands;
             foreach (var strand in strands) Array.Copy(strand.Original, strand.Heights, strand.Original.Length);
-            // Lower levels first: a road over another is held up by it (Required), and one kept low by its ramps sends the road
-            // below down into a cut first (Depressed). A road's level is one more than the highest it passes over.
-            var level = new int[strands.Count];
-            for (int round = 0; round < 4; round++)
-                foreach (var crossing in crossings)
-                    if (crossing.Fixed == null) level[crossing.Over] = math.max(level[crossing.Over], math.min(4, level[crossing.Under] + 1));
-            var ordered = new List<Strand>(strands);
-            ordered.Sort((x, y) => level[x.Id] != level[y.Id] ? level[x.Id].CompareTo(level[y.Id]) : x.Id.CompareTo(y.Id));
             for (int round = 0; round < 8; round++)
             {
                 float moved = 0f;
                 // Main lines, trunks and the crossroad own the nodes ramps hang off, so they go first.
                 for (int pass = 0; pass < 2; pass++)
-                    foreach (var strand in ordered)
+                    foreach (var strand in strands)
                     {
                         // A collector road hangs off its main line and carries ramps itself: it is solved with the main lines (it was
                         // made after them, so after them in the list), before the ramps.
@@ -412,8 +404,6 @@ namespace InterchangeArchitect.Core.Design
                 }
             }
             Beside(layout, strand, lower, upper);
-            Grounded(layout, strand, upper);
-            Depressed(layout, strand, crossings, upper);
             for (int k = 0; k < count; k++)
             {
                 if (pinnedStart) { lower[k] = math.max(lower[k], start - grade * stations[k]); upper[k] = math.min(upper[k], start + grade * stations[k]); }
@@ -482,6 +472,15 @@ namespace InterchangeArchitect.Core.Design
         private const float BesideBand = 3f;
 
         /// <summary>
+        /// How far a ramp may be above or below the main line along the taper where their decks overlap: a merge whose main line
+        /// ran 9.1 m down to 1.8 m above the ramp beside it built as junk when forced (run 20261129-160727).
+        /// </summary>
+        private const float TaperBand = 1f;
+
+        /// <summary>How far past a taper the main line beside it stays on fill, so it is down off any bridge before the taper.</summary>
+        private const float TaperFillRun = 40f;
+
+        /// <summary>
         /// Along its lead, a ramp stays within <see cref="BesideBand"/> of the road it leaves or joins
         /// beside it, or of the other branch at a fork or join (held at the node's height). The game splits a raised piece where
         /// it nears the ground, and the part no longer sharing the node is judged as crossing the road beside it: 4-9 m apart
@@ -506,50 +505,41 @@ namespace InterchangeArchitect.Core.Design
                     float along = start ? stations[k] : length - stations[k];
                     if (along > reach) continue;
                     // An exit runs on ahead beside its host, an entry came along beside it.
-                    float beside = host != null ? HeightAt(host, node.HostStation + (start ? along : -along)) : held;
+                    float hostStation = node.HostStation + (start ? along : -along);
+                    float beside = host != null ? HeightAt(host, hostStation) : held;
+                    // Where the two decks still overlap (the taper) they are one road surface: level with each other.
+                    bool taper = host != null && math.distance(strand.Points[k], host.Path.PointAt(math.clamp(hostStation, 0f, host.Path.Length))) < host.HalfWidth + strand.HalfWidth;
+                    float band = taper ? TaperBand : BesideBand;
                     // Never against a crossing's own bound: there the rule check turns the design down instead.
-                    lower[k] = math.max(lower[k], math.min(beside - BesideBand, upper[k]));
-                    upper[k] = math.min(upper[k], math.max(beside + BesideBand, lower[k]));
+                    lower[k] = math.max(lower[k], math.min(beside - band, upper[k]));
+                    upper[k] = math.min(upper[k], math.max(beside + band, lower[k]));
                 }
             }
         }
 
-        /// <summary>How far under the fill limit a ramp and its main line stay until they have parted.</summary>
-        private const float GroundedMargin = 0.5f;
-
         /// <summary>
-        /// A ramp leaves or joins a highway on its embankment, not on its bridge: from the node until the two have parted, both
-        /// stay low enough over the hill to be built on fill (<see cref="Standards.FillLimit"/>), so the game lays them on the
-        /// ground. On a bridge the game cuts each piece where it nears the ground, and the raised part by the node, which no
-        /// longer shares a node with the other road, can't part from it in time: the cloverleaf on a 10 % slope was refused at
-        /// every such loop, 6.9-11.2 m up (docs/PLANNER-REQUESTS 12). A design whose crossing needs the main line higher there
-        /// fails its profile and gives way to another.
+        /// The stretches of a highway built on fill however high (<see cref="MarkBridges"/>): from a diverge or merge until the
+        /// ramp has parted from the main line, both its lead and the main line beside it. On a bridge the game cuts each piece
+        /// where it nears the ground, and the raised part by the node, which no longer shares a node with the other road, can't
+        /// part from it in time: the cloverleaf on a 10 % slope was refused at every such loop, 6.9-11.2 m up
+        /// (docs/PLANNER-REQUESTS 12). On fill the game lays both on the ground.
         /// </summary>
-        private static void Grounded(Layout layout, Strand strand, float[] upper)
-        {
-            foreach (var (from, to) in GroundedStretches(layout, strand))
-                for (int k = 0; k < strand.Stations.Length; k++)
-                    if (strand.Stations[k] >= from && strand.Stations[k] <= to) upper[k] = math.min(upper[k], strand.Original[k] + Standards.FillLimit - GroundedMargin);
-        }
-
-        /// <summary>The stretches of a highway that stay on fill (<see cref="Grounded"/>): its own leads at a split, and beside each ramp's.</summary>
         private static List<(float From, float To)> GroundedStretches(Layout layout, Strand strand)
         {
             var stretches = new List<(float From, float To)>();
             if (strand.Class != LegClass.Highway) return stretches;
             float length = strand.Path.Length;
-            // As a ramp: along its own lead. (A flyover keeps room to climb clear of its ends already, RampSpec.Climb; held down
-            // here too, the road it crosses near the middle would be cut down under it in a dip its pieces can't follow.)
-            bool low = strand.Role == Role.Loop || strand.Role == Role.Direct;
+            // As a ramp: along its own lead.
             foreach (bool start in new[] { true, false })
             {
                 var node = layout.Nodes[start ? strand.StartNode : strand.EndNode];
                 bool split = start ? node.Kind == NodeKind.Diverge : node.Kind == NodeKind.Merge;
-                if (!low || !split || node.Host < 0 || node.Host == strand.Id || layout.Strands[node.Host].Class != LegClass.Highway) continue;
+                if (!split || node.Host < 0 || node.Host == strand.Id || layout.Strands[node.Host].Class != LegClass.Highway) continue;
                 float reach = Parted(strand, start);
                 stretches.Add(start ? (0f, reach) : (length - reach, length));
             }
-            // As a main line: beside each ramp's lead, ahead of an exit and behind an entry.
+            // As a main line: beside each ramp's lead, ahead of an exit and behind an entry, and a run further each way so it is
+            // down off any bridge before the taper starts.
             foreach (var attachment in strand.Attachments)
             {
                 if (attachment.Kind != NodeKind.Diverge && attachment.Kind != NodeKind.Merge) continue;
@@ -560,64 +550,12 @@ namespace InterchangeArchitect.Core.Design
                 {
                     if (ramp.Id == strand.Id || ramp.Class != LegClass.Highway || (exit ? ramp.StartNode : ramp.EndNode) != attachment.Node) continue;
                     float reach = Parted(ramp, exit);
-                    stretches.Add(exit ? (attachment.Station, attachment.Station + reach) : (attachment.Station - reach, attachment.Station));
+                    stretches.Add(exit ? (attachment.Station - TaperFillRun, attachment.Station + reach + TaperFillRun)
+                        : (attachment.Station - reach - TaperFillRun, attachment.Station + TaperFillRun));
                 }
             }
             return stretches;
         }
-
-        /// <summary>
-        /// The highest a road can be at a station given the stretches it must keep on fill, climbing from them at its grade
-        /// (float.MaxValue where it has none).
-        /// </summary>
-        private static float Cap(Layout layout, Strand strand, float station)
-        {
-            float cap = float.MaxValue;
-            foreach (var (from, to) in GroundedStretches(layout, strand))
-                for (int k = 0; k < strand.Stations.Length; k++)
-                {
-                    float at = strand.Stations[k];
-                    if (at < from || at > to) continue;
-                    cap = math.min(cap, strand.Original[k] + Standards.FillLimit - GroundedMargin + strand.Grade * math.abs(station - at));
-                }
-            return cap;
-        }
-
-        /// <summary>The highest the lower road may be under a crossing for the upper one to clear it within its own cap.</summary>
-        private static float Top(Layout layout, Crossing crossing, List<Crossing> crossings)
-        {
-            var over = layout.Strands[crossing.Over];
-            // The upper road is held at the crossing's height along its whole held stretch, so its lowest cap there counts.
-            float from = crossing.OverStation, to = crossing.OverStation;
-            foreach (var (start, end, _) in HeldStretches(layout, over, crossings, false))
-                if (start <= crossing.OverStation && end >= crossing.OverStation) { from = start; to = end; }
-            float cap = math.min(Cap(layout, over, from), Cap(layout, over, to));
-            if (cap == float.MaxValue) return cap;
-            // A sample's slack each way (the held stretch reaches a sample past its ends) and the smoothing's rounding.
-            return cap - over.Grade * 2f * Layout.Step - 0.2f - Modes.Gap(over.Class, layout.Strands[crossing.Under].Class) - (over.Role == Role.Ring ? 2f : 1f) * PlanningMargin;
-        }
-
-        /// <summary>
-        /// Under a main line kept low by its ramps (a cloverleaf's upper road, its loops beside the bridge, on fill), the other
-        /// goes down into a cut so the crossing still clears: the depressed road of a real cloverleaf on a hill. Main lines
-        /// only: a ramp cut down under a flyover dips more sharply than its pieces can follow.
-        /// </summary>
-        private static void Depressed(Layout layout, Strand strand, List<Crossing> crossings, float[] upper)
-        {
-            if (!Through(strand.Role)) return;
-            var stations = strand.Stations;
-            foreach (var crossing in crossings)
-            {
-                if (crossing.Fixed != null || crossing.Under != strand.Id || !Through(layout.Strands[crossing.Over].Role)) continue;
-                float top = Top(layout, crossing, crossings);
-                if (top == float.MaxValue) continue;
-                float reach = crossing.HalfSpan(strand, layout.Strands[crossing.Over].HalfWidth) + 1f;
-                for (int k = 0; k < stations.Length; k++)
-                    upper[k] = math.min(upper[k], top + strand.Grade * math.max(0f, math.abs(stations[k] - crossing.UnderStation) - reach));
-            }
-        }
-
-        private static bool Through(Role role) => role == Role.Mainline || role == Role.Collector;
 
         /// <summary>How far from its node a ramp runs beside the road it leaves or joins: its lead, and its first piece's node room.</summary>
         private static float Parted(Strand ramp, bool start) =>
@@ -699,6 +637,9 @@ namespace InterchangeArchitect.Core.Design
             {
                 strand.Bridge = new bool[strand.Points.Length];
                 for (int k = 0; k < strand.Points.Length; k++) strand.Bridge[k] = strand.Heights[k] - strand.Original[k] > Standards.FillLimit;
+                foreach (var (from, to) in GroundedStretches(layout, strand))
+                    for (int k = 0; k < strand.Points.Length; k++)
+                        if (strand.Stations[k] >= from && strand.Stations[k] <= to) strand.Bridge[k] = false;
             }
             foreach (var over in layout.Strands)
                 foreach (var (from, to, _) in HeldStretches(layout, over, crossings, false))
