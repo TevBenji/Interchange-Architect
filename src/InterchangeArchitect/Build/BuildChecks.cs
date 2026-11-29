@@ -70,7 +70,7 @@ namespace InterchangeArchitect.Build
 
     /// <summary>
     /// The game's refusals, sorted and said in plain words. Every mark the allow list doesn't cover stops the build: forced through
-    /// in the test city (29 November 2026, runs 20261129-160727 and 20261129-162749), no kind of refusal came out as a proper
+    /// in the test city (29 November 2026, runs 20261129-160727, -162749 and -181450), no kind of refusal came out as a proper
     /// interchange every time, so none is forced, and an Anarchy-like "Build anyway" was left out. A refusal is fixed in the
     /// design's geometry, never by forcing it.
     /// </summary>
@@ -90,7 +90,7 @@ namespace InterchangeArchitect.Build
         public static readonly Dictionary<string, string> WhenForced = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["NotEnoughClearance"] = "a ramp ran into the side of the bridge it met",
-            ["InvalidShape"] = "ramps lay on top of each other or were notched where they met",
+            ["InvalidShape"] = "most such places came out with ramps on top of each other or notched where they met",
         };
 
         public const string ChangesRoadWords = "The game would join or rebuild a road the design only passes, and Remove couldn't put it back.";
