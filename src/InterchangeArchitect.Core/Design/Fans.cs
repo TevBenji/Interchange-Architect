@@ -144,9 +144,9 @@ namespace InterchangeArchitect.Core.Design
             foreach (var (turn, from, to) in movements)
             {
                 if (attempt.Explained.Contains((from.In.End, to.In.End)) || Reaches(layout, from, to)) continue;
-                // On a big site only the ways between a highway and the one whose approach it shares (the core serves the rest;
-                // a ramp for every pair of ten highways never found its levels and took minutes to find that out).
-                if (joined.Count > 6 && !(attempt.Shares.TryGetValue(from, out var fromHost) && fromHost == to) && !(attempt.Shares.TryGetValue(to, out var toHost) && toHost == from)) continue;
+                // With many legs only the ways between highways that share one approach in the end (a highway and its host, or two
+                // sharing the same one: the core has no U-turn between a host's roads in and out); the core serves the rest.
+                if (joined.Count > 6 && Root(attempt, from) != Root(attempt, to)) continue;
                 string words = "from the highway from the " + Compass(site, from) + " to the highway to the " + Compass(site, to);
                 if (math.abs(turn) > TurnBackDegrees)
                 {
