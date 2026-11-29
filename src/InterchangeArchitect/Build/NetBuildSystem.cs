@@ -79,8 +79,17 @@ namespace InterchangeArchitect.Build
         /// <summary>The game's own names and places for what it refused, e.g. "SteepSlope at (120, -40)"; empty when nothing was.</summary>
         public string Refusals = "";
 
+        /// <summary>The marks that stopped the build, for the panel's plain words and places.</summary>
+        public readonly List<GateError> RefusedMarks = new List<GateError>();
+
+        /// <summary>Why the build was refused when no mark says it (a road it would change, an unnamed error), in plain words.</summary>
+        public string RefusalWords = "";
+
         /// <summary>The marks the allow list let through, each with the entry that allowed it.</summary>
         public readonly List<string> Allowed = new List<string>();
+
+        /// <summary>The marks the test runner's "apply anyway" forced through, on an applied build: for its experiments only.</summary>
+        public readonly List<GateError> Forced = new List<GateError>();
 
         /// <summary>The edges and nodes the build made: what an undo removes.</summary>
         public readonly List<Entity> Edges = new List<Entity>();
@@ -135,8 +144,9 @@ namespace InterchangeArchitect.Build
         private Action<NetBuildReport> _whenDone;
         private float2 _low, _high;
         private int _activationFrame, _emitFrame = -1, _applyFrame = -1, _clearFrame = -1, _lastTemporaryCount = -1, _stableSince, _refusedCount;
-        private string _refusals = "", _clearReason = "";
+        private string _refusals = "", _refusalWords = "", _clearReason = "";
         private readonly List<string> _allowed = new List<string>();
+        private readonly List<GateError> _forced = new List<GateError>(), _refusedMarks = new List<GateError>();
 
         public bool Busy { get; private set; }
 
@@ -162,8 +172,10 @@ namespace InterchangeArchitect.Build
             _order = order ?? new NetBuildOrder();
             _emitFrame = _applyFrame = _clearFrame = _lastTemporaryCount = -1;
             _refusedCount = 0;
-            _refusals = _clearReason = "";
+            _refusals = _refusalWords = _clearReason = "";
             _allowed.Clear();
+            _forced.Clear();
+            _refusedMarks.Clear();
             _joined.Clear();
             _before.Clear();
             _cityEdgesBefore.Clear();
@@ -233,36 +245,44 @@ namespace InterchangeArchitect.Build
                     bool? verdict = null;
                     ReviewTemporaries(ref verdict);
                     if (verdict == false) { Clear(frame, "cleared after review"); return; }
-                    var refused = new List<string>();
-                    foreach (var error in errors)
-                    {
-                        string entry = GateAllowList.Allows(error, _order.Joints);
-                        if (entry != null) _allowed.Add(error.Text + ": allowed (" + entry + ")");
-                        else refused.Add(error.Text);
-                    }
+                    // The test runner's "apply anyway" forces every mark, to see what the game builds.
+                    var gate = ErrorGate.Judge(errors, _order.Joints, verdict == true);
+                    _allowed.AddRange(gate.Allowed);
+                    _forced.AddRange(gate.Forced);
                     foreach (var line in _allowed) Mod.Logger.Info("Interchange Architect roads: " + line);
+                    foreach (var mark in _forced) Mod.Logger.Info("Interchange Architect roads: forced for the test runner: " + mark.Text);
+                    var refused = gate.Refused.Select(mark => mark.Text).ToList();
+                    _refusedMarks.AddRange(gate.Refused);
                     // Temporaries marked with an error but with no icon to name the reason still stop the build.
                     int marked = TemporaryErrors.MarkedCount(EntityManager);
-                    if (refused.Count == 0 && marked > 0 && errors.Count == 0) refused.Add($"{marked} pieces marked with an error the game didn't name");
+                    if (refused.Count == 0 && marked > 0 && errors.Count == 0 && verdict != true)
+                    {
+                        refused.Add($"{marked} pieces marked with an error the game didn't name");
+                        _refusalWords = ErrorGate.UnnamedWords;
+                    }
                     _refusedCount = refused.Count;
                     _refusals = string.Join(", ", refused);
-                    if (_refusedCount > 0 && verdict != true)
+                    if (_refusedCount > 0)
                     {
                         Mod.Logger.Warn($"Interchange Architect roads: the game refused {_refusedCount} marks ({_refusals}); clearing instead of Apply.");
                         Clear(frame, $"the game refused {_refusedCount} pieces, so nothing was built");
                         return;
                     }
                     // No error, but the game would cut or rebuild a road the plan only passes: a crossing too close to it in height
-                    // becomes a junction, a piece laid along it replaces it.
+                    // becomes a junction, a piece laid along it replaces it. Never forced: Remove couldn't put that road back.
                     int changed = TemporaryErrors.Unplanned(EntityManager, prefabs, _joined, out string changes, out string renewed);
                     if (renewed.Length > 0) _allowed.Add($"renewed in place: {renewed}: allowed ({GateAllowList.Entries[1]})");
-                    if (changed > 0 && verdict != true)
+                    if (changed > 0)
                     {
-                        _refusedCount += changed;
                         _refusals = (_refusals.Length > 0 ? _refusals + ", " : "") + "would change " + changes;
-                        Mod.Logger.Warn($"Interchange Architect roads: the game would change {changed} roads the build doesn't join ({changes}); clearing instead of Apply.");
-                        Clear(frame, $"the game would change {changed} roads the plan doesn't join, so nothing was built");
-                        return;
+                        Mod.Logger.Warn($"Interchange Architect roads: the game would change {changed} roads the build doesn't join ({changes}){(verdict == true ? "; applying anyway for the test runner" : "; clearing instead of Apply")}.");
+                        if (verdict != true)
+                        {
+                            _refusedCount += changed;
+                            _refusalWords = ErrorGate.ChangesRoadWords;
+                            Clear(frame, $"the game would change {changed} roads the plan doesn't join, so nothing was built");
+                            return;
+                        }
                     }
                     // The game's Apply reads each temporary's original without checking it is still there: a road the build
                     // joins, renewed or removed since, crashed the game (Footbridge Builder, a player's crash, 11 November 2026).
@@ -270,6 +290,7 @@ namespace InterchangeArchitect.Build
                     if (gone != Entity.Null)
                     {
                         Mod.Logger.Warn($"Interchange Architect roads: the build joins {gone}, which is gone; clearing instead of Apply.");
+                        _refusalWords = ErrorGate.GoneWords;
                         Clear(frame, "a road the build joins has changed, so nothing was built");
                         return;
                     }
@@ -704,8 +725,11 @@ namespace InterchangeArchitect.Build
 
         private void Finish(string details)
         {
-            var report = new NetBuildReport { Pieces = _order?.Pieces.Count ?? 0, Refused = _refusedCount, Refusals = _refusals, Applied = details == "applied" };
+            bool applied = details == "applied";
+            var report = new NetBuildReport { Pieces = _order?.Pieces.Count ?? 0, Refused = applied ? 0 : _refusedCount, Refusals = _refusals, RefusalWords = _refusalWords, Applied = applied };
             report.Allowed.AddRange(_allowed);
+            if (applied) report.Forced.AddRange(_forced);
+            else report.RefusedMarks.AddRange(_refusedMarks);
             try { if (report.Applied) FindBuilt(report); }
             catch (Exception exception) { Mod.Logger.Warn("Interchange Architect roads: finding what was built failed: " + exception.Message); }
             try { DestroyOwnDefinitions(); }
@@ -713,7 +737,8 @@ namespace InterchangeArchitect.Build
             try { _tool.Restore(); }
             catch (Exception exception) { Mod.Logger.Warn("Interchange Architect roads: restoring the previous tool failed: " + exception.Message); }
             report.Summary = $"Interchange Architect roads: {report.Built} of {report.Pieces} pieces found built ({report.Edges.Count} new edges, {report.Merged.Count} merged with a city road, {report.Renewed} city edges renewed), {report.Refused} refused"
-                + (report.Refusals.Length > 0 ? $" ({report.Refusals})" : "") + (report.Allowed.Count > 0 ? $", {report.Allowed.Count} marks allowed" : "") + $"; {details}.";
+                + (report.Refusals.Length > 0 ? $" ({report.Refusals})" : "") + (report.Allowed.Count > 0 ? $", {report.Allowed.Count} marks allowed" : "")
+                + (report.Forced.Count > 0 ? $", {report.Forced.Count} marks forced" : "") + $"; {details}.";
             if (report.Built < report.Pieces || report.CityRoadsGone.Count > 0) Mod.Logger.Warn(report.Summary); else Mod.Logger.Info(report.Summary);
             foreach (var line in report.CityRoadsGone) Mod.Logger.Warn("Interchange Architect roads: gone after the build: " + line);
             var whenDone = _whenDone;

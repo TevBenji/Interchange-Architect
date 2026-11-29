@@ -24,6 +24,9 @@ namespace InterchangeArchitect.Build
         /// <summary>Both are road pieces themselves, not a pillar or another object standing on one.</summary>
         public bool BothEdges;
 
+        /// <summary>The prefab names of what it is on and what it hits ("" when none).</summary>
+        public string OwnerName, TargetName;
+
         public string Text;
     }
 
@@ -62,6 +65,155 @@ namespace InterchangeArchitect.Build
                 if (split && math.distance(joint.Position.xz, at.xz) <= SplitReach) return true;
             }
             return false;
+        }
+    }
+
+    /// <summary>
+    /// The game's refusals, sorted and said in plain words. Every mark the allow list doesn't cover stops the build: forced through
+    /// in the test city (29 November 2026, runs 20261129-160727 and 20261129-162749), no kind of refusal came out as a proper
+    /// interchange every time, so none is forced, and an Anarchy-like "Build anyway" was left out. A refusal is fixed in the
+    /// design's geometry, never by forcing it.
+    /// </summary>
+    public static class ErrorGate
+    {
+        public sealed class Verdict
+        {
+            public readonly List<string> Allowed = new List<string>();
+            public readonly List<GateError> Forced = new List<GateError>();
+            public readonly List<GateError> Refused = new List<GateError>();
+        }
+
+        /// <summary>
+        /// What building each refusal anyway did in those runs, said with the refusal so the player knows why nothing was built.
+        /// Kinds not listed weren't seen there.
+        /// </summary>
+        public static readonly Dictionary<string, string> WhenForced = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["NotEnoughClearance"] = "a ramp ran into the side of the bridge it met",
+            ["InvalidShape"] = "ramps lay on top of each other or were notched where they met",
+        };
+
+        public const string ChangesRoadWords = "The game would join or rebuild a road the design only passes, and Remove couldn't put it back.";
+        public const string UnnamedWords = "The game marked pieces with an error it didn't name.";
+        public const string GoneWords = "A road the design joins changed just before the build. Press Build again.";
+
+        /// <summary>Marks of one kind this close together are one place: a crossing marks both roads at the same spot.</summary>
+        public const float SamePlace = 30f;
+
+        /// <summary>Sorts every mark: let through by the allow list, or refused; <paramref name="forceAll"/> (the test runner's) forces the rest.</summary>
+        public static Verdict Judge(IReadOnlyList<GateError> errors, IReadOnlyList<PlanJoint> joints, bool forceAll = false)
+        {
+            var verdict = new Verdict();
+            foreach (var error in errors)
+            {
+                string entry = GateAllowList.Allows(error, joints);
+                if (entry != null) verdict.Allowed.Add(error.Text + ": allowed (" + entry + ")");
+                else if (forceAll) verdict.Forced.Add(error);
+                else verdict.Refused.Add(error);
+            }
+            return verdict;
+        }
+
+        /// <summary>Why the build was refused, in plain words: what the game said, what building it anyway did, and what to try.</summary>
+        public static string Why(IReadOnlyList<GateError> refused)
+        {
+            if (refused == null || refused.Count == 0) return "";
+            var said = new List<string>();
+            var forced = new List<string>();
+            foreach (var error in refused)
+            {
+                string words = Said(error.Type);
+                if (!said.Contains(words)) said.Add(words);
+                if (WhenForced.TryGetValue(error.Type ?? "", out string result) && !forced.Contains(result)) forced.Add(result);
+            }
+            string text = "The game says " + string.Join("; ", said) + ".";
+            if (forced.Count > 0) text += " Built anyway in testing, " + string.Join(", and ", forced) + ".";
+            return text + " Try the next design, another size or a larger area.";
+        }
+
+        /// <summary>
+        /// One line per place, for the panel: what the game said and where, from the middle of the area, and the roads there:
+        /// "Too little clearance, 140 m north-east of the middle: a 1-lane and a 3-lane one-way highway".
+        /// </summary>
+        public static List<string> Lines(IReadOnlyList<GateError> marks, float2 middle)
+        {
+            var places = new List<(string Type, float3 At, List<string> Roads)>();
+            foreach (var mark in marks ?? new GateError[0])
+            {
+                int index = places.FindIndex(place => place.Type == mark.Type && math.distance(place.At.xz, mark.Location.xz) < SamePlace);
+                if (index < 0) { places.Add((mark.Type, mark.Location, new List<string>())); index = places.Count - 1; }
+                foreach (string name in new[] { mark.OwnerName, mark.TargetName })
+                {
+                    string road = Road(name);
+                    if (road.Length > 0 && !places[index].Roads.Contains(road)) places[index].Roads.Add(road);
+                }
+            }
+            var lines = new List<string>();
+            foreach (var (type, at, roads) in places)
+            {
+                // A highway's two carriageways read the same from afar: say it once.
+                string line = What(type) + ", " + Where(at, middle) + (roads.Count > 0 ? ": " + string.Join(" and ", roads) : "");
+                if (!lines.Contains(line)) lines.Add(line);
+            }
+            return lines;
+        }
+
+        /// <summary>"140 m north-east of the middle", or "at the middle".</summary>
+        public static string Where(float3 at, float2 middle)
+        {
+            float2 offset = at.xz - middle;
+            float distance = math.length(offset);
+            if (distance < 10f) return "at the middle";
+            string[] names = { "east", "north-east", "north", "north-west", "west", "south-west", "south", "south-east" };
+            float angle = math.degrees(math.atan2(offset.y, offset.x));
+            int index = (int)math.floor(((angle % 360f + 360f + 22.5f) % 360f) / 45f) % 8;
+            return string.Format(CultureInfo.InvariantCulture, "{0:0} m {1} of the middle", math.round(distance / 10f) * 10f, names[index]);
+        }
+
+        /// <summary>A road prefab in words: "a 3-lane one-way highway"; other prefabs by their own name; "" for none.</summary>
+        public static string Road(string prefab)
+        {
+            if (string.IsNullOrEmpty(prefab) || prefab == "?") return "";
+            foreach (var (start, kind) in new[] { ("Highway Oneway - ", "one-way highway"), ("Highway Twoway - ", "two-way highway") })
+                if (prefab.StartsWith(start, StringComparison.Ordinal))
+                {
+                    string lanes = prefab.Substring(start.Length).Split(' ')[0];
+                    return "a " + lanes + "-lane " + kind;
+                }
+            return "a '" + prefab + "'";
+        }
+
+        /// <summary>The start of a place's line: what the game said, as a noun phrase.</summary>
+        public static string What(string type)
+        {
+            switch (type)
+            {
+                case "NotEnoughClearance": return "Too little clearance";
+                case "InvalidShape": return "Too sharp a bend or split";
+                case "SteepSlope": return "Too steep";
+                case "OverlapExisting": return "Runs into something";
+                default:
+                    string said = Said(type);
+                    return char.ToUpperInvariant(said[0]) + said.Substring(1);
+            }
+        }
+
+        /// <summary>What the game said, in plain words.</summary>
+        public static string Said(string type)
+        {
+            switch (type)
+            {
+                case "NotEnoughClearance": return "a road passes too close under or over another";
+                case "InvalidShape": return "a road piece bends or splits too sharply";
+                case "SteepSlope": return "a road is too steep";
+                case "OverlapExisting": return "a road or pillar runs into something already there";
+                case "TightCurve": return "a curve is too tight";
+                case "ShortDistance": return "a road piece is too short";
+                case "LongDistance": return "a road piece is too long";
+                case "InWater": return "a road is in water";
+                case "LowElevation": return "a bridge is too low";
+                default: return string.IsNullOrEmpty(type) ? "something is wrong" : "'" + type + "'";
+            }
         }
     }
 

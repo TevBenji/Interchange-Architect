@@ -223,8 +223,7 @@ namespace InterchangeArchitect.Tool
                 foreach (var line in roads.Allowed) Log("allowed: " + line);
                 if (!roads.Applied)
                 {
-                    string why = roads.Refused > 0 ? "The game refused parts of it: " + roads.Refusals + "." : "It stopped: " + roads.Summary;
-                    run.Report.Insert(0, "Nothing was built. " + why);
+                    run.Report.Insert(0, "Nothing was built. " + Refusal(roads, Middle(run.Boundary)));
                     if (run.Undo != null)
                     {
                         State.Summary = "Putting the ground back...";
@@ -429,6 +428,24 @@ namespace InterchangeArchitect.Tool
             State.RemoveSummary = "";
             State.Report = new string[0];
             State.Progress = 0f;
+        }
+
+        /// <summary>The middle of the drawn area, for saying where things are.</summary>
+        private static float2 Middle(float2[] boundary)
+        {
+            if (boundary == null || boundary.Length == 0) return float2.zero;
+            float2 low = boundary[0], high = boundary[0];
+            foreach (var corner in boundary) { low = math.min(low, corner); high = math.max(high, corner); }
+            return (low + high) * 0.5f;
+        }
+
+        /// <summary>Why nothing was built, in plain words, with the places the game said no.</summary>
+        private static string Refusal(NetBuildReport roads, float2 middle)
+        {
+            if (roads.RefusedMarks.Count > 0)
+                return ErrorGate.Why(roads.RefusedMarks) + " Where: " + string.Join("; ", ErrorGate.Lines(roads.RefusedMarks, middle)) + ".";
+            if (roads.RefusalWords.Length > 0) return roads.RefusalWords;
+            return "It stopped: " + roads.Summary;
         }
     }
 }

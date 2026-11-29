@@ -64,6 +64,7 @@ namespace InterchangeArchitect.Build
                     {
                         line += " on " + Describe(entities, prefabs, owner);
                         mark.OwnerNew = New(entities, owner);
+                        mark.OwnerName = Name(entities, prefabs, owner);
                     }
                     var target = entities.HasComponent<Target>(icon) ? entities.GetComponentData<Target>(icon).m_Target : Entity.Null;
                     if (target != Entity.Null && entities.Exists(target))
@@ -71,6 +72,7 @@ namespace InterchangeArchitect.Build
                         line += " hits " + Describe(entities, prefabs, target);
                         mark.HasTarget = true;
                         mark.TargetNew = New(entities, target);
+                        mark.TargetName = Name(entities, prefabs, target);
                     }
                     mark.BothEdges = ownerLive && entities.HasComponent<Edge>(owner) && target != Entity.Null && entities.Exists(target) && entities.HasComponent<Edge>(target);
                     mark.Text = line;
@@ -153,9 +155,11 @@ namespace InterchangeArchitect.Build
         private static string Describe(EntityManager entities, PrefabSystem prefabs, Entity entity)
         {
             string kind = entities.HasComponent<Edge>(entity) ? "edge" : entities.HasComponent<Node>(entity) ? "node" : "object";
-            string name = entities.HasComponent<PrefabRef>(entity) && prefabs.TryGetPrefab<PrefabBase>(entities.GetComponentData<PrefabRef>(entity), out var found) && found != null
-                ? found.name : "?";
-            return $"a '{name}' {kind}";
+            return $"a '{Name(entities, prefabs, entity)}' {kind}";
         }
+
+        private static string Name(EntityManager entities, PrefabSystem prefabs, Entity entity) =>
+            entities.HasComponent<PrefabRef>(entity) && prefabs.TryGetPrefab<PrefabBase>(entities.GetComponentData<PrefabRef>(entity), out var found) && found != null
+                ? found.name : "?";
     }
 }
