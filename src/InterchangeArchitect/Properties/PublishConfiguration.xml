@@ -77,6 +77,7 @@ Cities: Skylines II is a trademark of Paradox Interactive. Interchange Architect
 	</LongDescription>
 	<!--At most 10 screenshots, each under 2.1 MB: Paradox Mods refuses more-->
 	<Thumbnail Value="Properties/Thumbnail.png" />
+	<Screenshot Value="Properties/Screenshots/10.png" />
 	<Screenshot Value="Properties/Screenshots/01.png" />
 	<Screenshot Value="Properties/Screenshots/02.png" />
 	<Screenshot Value="Properties/Screenshots/03.png" />
@@ -86,7 +87,6 @@ Cities: Skylines II is a trademark of Paradox Interactive. Interchange Architect
 	<Screenshot Value="Properties/Screenshots/07.png" />
 	<Screenshot Value="Properties/Screenshots/08.png" />
 	<Screenshot Value="Properties/Screenshots/09.png" />
-	<Screenshot Value="Properties/Screenshots/10.png" />
 	<Tag Value="Code Mod" />
 	<ModVersion Value="1.0.0" />
 	<GameVersion Value="1.6.*" />
