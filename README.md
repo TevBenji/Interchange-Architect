@@ -166,9 +166,8 @@ mod. To install a build by hand, close the game and copy everything in `src/Inte
 Interchange Architect is made by [TevBenji](https://github.com/TevBenji). The tool, panel, build steps and test plumbing
 started from the same author's **[Stepped Streets](https://github.com/TevBenji/Stepped-Streets)**,
 **[Footbridge Builder](https://github.com/TevBenji/Footbridge-Builder)** and
-**[Big City Performance](https://github.com/TevBenji/Big-City-Performance)**. Parts of the build code are adapted from
-**[Placemaker](https://github.com/jackwrichards/placemaker)** by jackwrichards, which in turn credits ParkManager by tomkpunkt,
-Grid Road Generator by Ti4goc and CS2-NetworkTools by Luca Rager. Real-world proportions were measured from
+**[Big City Performance](https://github.com/TevBenji/Big-City-Performance)**. It uses patterns from ParkManager by
+tomkpunkt, Grid Road Generator by Ti4goc and CS2-NetworkTools by Luca Rager. Real-world proportions were measured from
 OpenStreetMap data (© OpenStreetMap contributors, ODbL). The full, file-by-file account is in [CREDITS.md](CREDITS.md).
 
 ## Licence

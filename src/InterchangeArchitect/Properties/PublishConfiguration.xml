@@ -64,10 +64,10 @@ Open an issue at https://github.com/TevBenji/Interchange-Architect/issues with a
 
 ### Credits and licence
 
-Created by **TevBenji** under the **GNU General Public License v3.0** (source on GitHub, link on this page).
+Created by **TevBenji** under the **GNU General Public License v3.0** (source and full credits in CREDITS.md on GitHub, link on this page).
 
 - **Stepped Streets** (terrain grading, area tool, preview, build/remove chain, settings), **Footbridge Builder** (raised road pieces, folding panel, hotkey) and **Big City Performance** (crash check and Options help), all by TevBenji (GPL-3.0).
-- Parts of the build code are adapted from **Placemaker** by jackwrichards (GPL-3.0), which credits **ParkManager** (tomkpunkt, GPL-3.0), **Grid Road Generator** (Ti4goc, GPL-3.0) and **CS2-NetworkTools** (Luca Rager, MIT).
+- Patterns from **ParkManager** (tomkpunkt, GPL-3.0), **Grid Road Generator** (Ti4goc, GPL-3.0) and **CS2-NetworkTools** (Luca Rager, MIT).
 - **Road Builder** by JadHajjar (MIT), for reading Road Builder highways and matching ramps when installed (no code copied).
 - **section2change** by Ifliz / zilianli (MIT), for the named crossing clearance limits and bridge-pillar avoidance ideas.
 - **OpenStreetMap**: real-world proportion ranges were measured from about 400 real interchanges across ten countries. Contains information from OpenStreetMap, (c) OpenStreetMap contributors, available under the Open Database Licence (ODbL) (https://www.openstreetmap.org/copyright).
