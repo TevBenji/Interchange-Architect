@@ -189,17 +189,18 @@ namespace InterchangeArchitect.Core.Design
                             if (apart < Standards.StraightSplitDegrees && !curving)
                             {
                                 blame(p); blame(q);
-                                mark(string.Format(CultureInfo.InvariantCulture, "two roads leave the split at {0} only {1:0.0}° apart without curving away", At(joints[j].Position), apart));
+                                mark(string.Format(CultureInfo.InvariantCulture, "two roads leave the split at {0} only {1:0.0}° apart without curving away (least {2:0}°)", At(joints[j].Position), apart, Standards.StraightSplitDegrees));
                             }
                             foreach (var (one, other) in new[] { (p, q), (q, p) })
                             {
                                 float offset = NodeOffset(pieces[one].Role, pieces[one].Class, pieces[one].Width, pieces[one].Prefab);
                                 float2 far = Along(samples[one], outgoing, math.max(0f, pieces[one].Length - offset));
                                 float clear = (Rules.Width(pieces[one]) + Rules.Width(pieces[other])) * 0.5f;
-                                if (Distance(far, pieces, samples, pieces[other].Strand) < clear - 0.25f)
+                                float parted = Distance(far, pieces, samples, pieces[other].Strand);
+                                if (parted < clear - 0.25f)
                                 {
                                     blame(one); blame(other);
-                                    mark(string.Format(CultureInfo.InvariantCulture, "a piece leaving the split at {0} ends before it has parted from the other road", At(joints[j].Position)));
+                                    mark(string.Format(CultureInfo.InvariantCulture, "a piece leaving the split at {0} ends {1:0.0} m from the other road where it needs {2:0.0} m to have parted", At(joints[j].Position), parted, clear));
                                 }
                             }
                         }

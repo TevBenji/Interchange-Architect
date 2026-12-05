@@ -1,4 +1,5 @@
 // Interchange Architect. Original work by TevBenji, 2026-11 (from Footbridge Builder). GPL-3.0.
+import { zh } from "./zh";
 export type ToolStage = "Closed" | "Drawing" | "Planning" | "Planned" | "Building" | "Built" | "Failed";
 const STAGES: readonly ToolStage[] = ["Closed", "Drawing", "Planning", "Planned", "Building", "Built", "Failed"];
 
@@ -27,6 +28,24 @@ export interface Settings {
     /** 0 Compact … 1 Realistic. */
     size: number;
     shapeGround: boolean;
+    /** 界面语言：zh / en。 */
+    language: string;
+    /** The planner's numbers the panel can change; each one plans the interchange again. */
+    tuning: Tuning;
+}
+
+/** The planner's tunable numbers, as the panel's Tuning block shows them. */
+export interface Tuning {
+    /** Degrees between the two branches of a split. */
+    split: number;
+    /** Degrees a ramp leaves the main road at. */
+    departure: number;
+    /** Metres two highways leaving one joint may share in height. */
+    band: number;
+    /** Multiplier on the manuals' design grade. */
+    grade: number;
+    /** Bit mask of the rules the build may pass (see the mod's tuning file). */
+    ignore: number;
 }
 
 export interface PanelPlace { x: number; y: number; }
@@ -129,8 +148,8 @@ export interface ToolState {
 
 const object = (value: unknown): Record<string, unknown> =>
     value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
-const text = (value: unknown): string => typeof value === "string" ? value : "";
-const texts = (value: unknown): string[] => Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+const text = (value: unknown): string => typeof value === "string" ? zh(value) : "";
+const texts = (value: unknown): string[] => Array.isArray(value) ? value.filter((item): item is string => typeof item === "string").map(zh) : [];
 const flag = (value: unknown, fallback: boolean): boolean => typeof value === "boolean" ? value : fallback;
 const number = (value: unknown, fallback: number, minimum: number, maximum: number): number =>
     typeof value === "number" && Number.isFinite(value) ? Math.max(minimum, Math.min(maximum, value)) : fallback;
@@ -174,6 +193,7 @@ export function readState(raw: unknown): ToolState {
     catch { parsed = null; }
     const state = object(parsed);
     const settings = object(state.settings);
+    const tuning = object(settings.tuning);
     return {
         stage: STAGES.includes(state.stage as ToolStage) ? state.stage as ToolStage : "Closed",
         corners: whole(state.corners, 0, 0, 1000),
@@ -214,11 +234,19 @@ export function readState(raw: unknown): ToolState {
             priority: PRIORITIES.some(entry => entry.id === settings.priority) ? settings.priority as Priority : "Balanced",
             size: number(settings.size, 0.5, 0, 1),
             shapeGround: flag(settings.shapeGround, true),
+            language: settings.language === "zh" ? "zh" : "en",
+            tuning: {
+                split: number(tuning.split, 15, 8, 30),
+                departure: number(tuning.departure, 16, 8, 30),
+                band: number(tuning.band, 7.5, 3.5, 8),
+                grade: number(tuning.grade, 1.2, 1, 1.8),
+                ignore: number(tuning.ignore, 1, 0, 511),
+            },
         },
     };
 }
 
-export function statusLine(state: ToolState): string {
+function statusLineEn(state: ToolState): string {
     switch (state.stage) {
         case "Drawing":
             if (state.picking) return state.picked === 0 ? "Click the roads to join" : state.summary || "Roads picked";
@@ -233,14 +261,20 @@ export function statusLine(state: ToolState): string {
     }
 }
 
+/** 状态行（已翻译）。 */
+export function statusLine(state: ToolState): string { return zh(statusLineEn(state)); }
+
 /** The small print under the status: what the mouse and keys do right now. */
-export function hintLine(state: ToolState): string {
+function hintLineEn(state: ToolState): string {
     if (state.stage === "Building") return "Wait until the build is done";
     if (state.picking) return "Click a road to add it or leave it out · Click near the gap for every end there · Esc to clear";
     if (state.corners === 0) return "Click to place corners · Esc to close";
     if (!state.areaClosed) return "Click to add a corner · Right-click to remove one · Esc to clear";
     return "Drag a corner or an edge to reshape · Ctrl+Z to undo · Esc to clear";
 }
+
+/** 底部提示（已翻译）。 */
+export function hintLine(state: ToolState): string { return zh(hintLineEn(state)); }
 
 /**
  * The road end's lanes left to right, each the index of the way that takes it or -1 for the planner's choice: the ways with
@@ -260,12 +294,13 @@ export function hectares(squareMetres: number): string {
 
 /** "1 of 4", or "" when there is no design. */
 export function designLine(design: number, designs: number): string {
-    return design > 0 && designs > 0 ? `${Math.min(design, designs)} of ${designs}` : "";
+    return design > 0 && designs > 0 ? zh(`${Math.min(design, designs)} of ${designs}`) : "";
 }
 
 /** The priority's entry; Balanced for anything unknown. */
 export function priorityInfo(priority: string) {
-    return PRIORITIES.find(entry => entry.id === priority) ?? PRIORITIES[0];
+    const entry = PRIORITIES.find(candidate => candidate.id === priority) ?? PRIORITIES[0];
+    return { ...entry, label: zh(entry.label), meaning: zh(entry.meaning) };
 }
 
 /** The priority one step along (wrapping round), for the stepper's arrows. */
@@ -277,10 +312,10 @@ export function stepPriority(priority: string, step: number): Priority {
 
 /** What the size slider says for a value: its end's name at the ends, a lean in between. */
 export function sizeLine(size: number): string {
-    if (size <= 0.05) return "Compact";
-    if (size >= 0.95) return "Realistic";
-    if (Math.abs(size - 0.5) < 0.05) return "Middle";
-    return size < 0.5 ? "Nearer compact" : "Nearer realistic";
+    if (size <= 0.05) return zh("Compact");
+    if (size >= 0.95) return zh("Realistic");
+    if (Math.abs(size - 0.5) < 0.05) return zh("Middle");
+    return zh(size < 0.5 ? "Nearer compact" : "Nearer realistic");
 }
 
 /** The saved place, or null for the usual one. */

@@ -33,6 +33,20 @@ namespace InterchangeArchitect.Core.Design
         /// <summary>Two roads this close in height where they touch are joined at grade by the game, with no error (GAME-FACTS 2).</summary>
         public const float JoinBand = 3.5f;
 
+        /// <summary>
+        /// The band two highways leaving one joint may share in height before the planner calls it a broken pair: the game's
+        /// own join band (3.5 m) with a margin, so a pair 4 m apart is let through (a player's request: the game does not
+        /// always fuse them at that gap). Raise it towards <see cref="CrossingGap"/> to accept even the shallowest pair, at
+        /// the risk of the game joining or reshaped them.
+        /// </summary>
+        public static float SharedJointBand => Tuning.Get("sharedjointband", 7.5f);
+
+        /// <summary>
+        /// Extra metres a branch keeps from the road it leaves, over its own width: a ramp whose centre line only clears its own
+        /// width still overlaps the main road's edge, which the game draws as crossing edge lines. 0 keeps the old shape.
+        /// </summary>
+        public static float SplitClearExtra => Tuning.Get("splitclear", 0f);
+
         /// <summary>Forced pieces (what the build sends) are bridges from 2 m up; under 1 m the game lays them on the ground (GAME-FACTS 4).</summary>
         public const float ElevatedFrom = 2f;
 
@@ -57,13 +71,17 @@ namespace InterchangeArchitect.Core.Design
         public static int PreferredLevelsFor(Priority priority) => priority == Priority.LowProfile ? 3 : MostLevels;
 
         /// <summary>A pillar's centre must be at least half the lower road's width + 2 m from its middle (8 m from a 12 m road; 7.5 m refused).</summary>
-        public static float PillarClear(float lowerHalfWidth) => lowerHalfWidth + 2.5f;
+        public static float PillarClear(float lowerHalfWidth) => lowerHalfWidth + math.max(0f, Tuning.Get("pillarmargin", 2.5f));
 
         /// <summary>
         /// Split and merge angles (GAME-FACTS 6): straight branches need 12° between them (10° InvalidShape); a branch that
-        /// curves away at about 200 m radius builds from a 3° departure; never 0°. Ramps here leave at 5° on a 200 m arc.
+        /// curves away at about 200 m radius builds from a 3° departure; never 0°. Ramps here leave at 16° on a 200 m arc —
+        /// wider than the game's 12° floor and wide enough for a branch to part from its neighbour inside one 80 m piece
+        /// (12° needs 81 m to clear two 17 m carriageways, one more than the game builds), and 15° for two-way halves.
         /// </summary>
-        public const float StraightSplitDegrees = 12f, DepartureDegrees = 5f, LeadRadius = 200f;
+        public static float StraightSplitDegrees => Tuning.Get("splitsplitdegrees", 15f);
+        public static float DepartureDegrees => Tuning.Get("departuredegrees", 16f);
+        public const float LeadRadius = 200f;
 
         /// <summary>One-way highway width by lanes: 8 / 12 / 16 / 20 / 24 m for 1–5 (GAME-FACTS 1); an elevated deck is 1 m wider.</summary>
         public static float OneWayWidth(int lanes) => 4f * math.max(1, lanes) + 4f;
@@ -97,7 +115,7 @@ namespace InterchangeArchitect.Core.Design
         // ── Engineering (reference/research/data/interchange-catalogue.md) ──
 
         /// <summary>Least angle two roads may cross at: a shallower crossing needs a span longer than the 80 m the game builds in one piece. Guess (shallow crossings weren't measured).</summary>
-        public const float MinimumCrossingDegrees = 22f;
+        public static float MinimumCrossingDegrees => Tuning.Get("minimumcrossingdegrees", 14f);
 
         /// <summary>A road crossing a bank no steeper than 1 in 2 (common practice; guess until tuned).</summary>
         public const float BankGrade = 0.5f;
@@ -129,10 +147,10 @@ namespace InterchangeArchitect.Core.Design
         private float Scale(float compact, float realistic) => math.lerp(compact, realistic, Size);
 
         /// <summary>Loop radius: Caltrans HDM 504.3(8) normally 46–61 m, avoid under 37 m (Compact uses that floor).</summary>
-        public float LoopRadius => Scale(37f, 60f);
+        public float LoopRadius { get { float tuning = Tuning.Get("loopradius", 0f); return tuning >= 5f ? tuning : Scale(30f, 60f); } }
 
         /// <summary>Direct and semi-direct connectors: RAA 80 km/h → 250 m [likely]; Caltrans asks at least 259 m. Compact a guess.</summary>
-        public float ConnectorRadius => Scale(80f, 250f);
+        public float ConnectorRadius { get { float tuning = Tuning.Get("connectorradius", 0f); return tuning >= 10f ? tuning : Scale(60f, 250f); } }
 
         /// <summary>Service ramps to a terminal: RAA 60 km/h → 125 m [likely]. Compact a guess.</summary>
         public float ServiceRampRadius => Scale(45f, 120f);
@@ -187,13 +205,19 @@ namespace InterchangeArchitect.Core.Design
         /// </summary>
         public float Grade(Role role)
         {
+            float grade;
             switch (role)
             {
-                case Role.Mainline: case Role.Split: case Role.Trunk: return Scale(0.06f, 0.04f);
-                case Role.Direct: case Role.SemiDirect: case Role.Collector: return Scale(0.10f, 0.06f);
-                case Role.Loop: return Scale(0.10f, 0.07f);
-                default: return Scale(0.10f, 0.08f);
+                case Role.Mainline: case Role.Split: case Role.Trunk: grade = Scale(0.06f, 0.04f); break;
+                case Role.Direct: case Role.SemiDirect: case Role.Collector: grade = Scale(0.10f, 0.06f); break;
+                case Role.Loop: grade = Scale(0.10f, 0.07f); break;
+                default: grade = Scale(0.10f, 0.08f); break;
             }
+            // Ramps that climb faster part from what they leave and reach their bridge sooner, which is what the shallow
+            // crossings and the pillars on roads are about. Tuning "gradeboost" raises every role's design grade towards
+            // the game's own 20% limit; 1 leaves the manuals' figures as they were.
+            float boost = Tuning.Get("gradeboost", 1f);
+            return boost <= 1f ? grade : math.min(SteepestGrade * 0.95f, grade * boost);
         }
 
         /// <summary>The design radius of a road by its role.</summary>

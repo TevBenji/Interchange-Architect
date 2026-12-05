@@ -23,6 +23,8 @@ namespace InterchangeArchitect
             {
                 Settings = new InterchangeSettings(this);
                 AssetDatabase.global.LoadSettings(nameof(InterchangeArchitect), Settings, new InterchangeSettings(this));
+                // The tuning sliders in the panel win over the tuning file; push them before the first plan.
+                Settings.PushTuning();
                 Settings.RegisterInOptionsUI();
                 // Before any GetAction: the actions come from the binding properties.
                 Settings.RegisterKeyBindings();

@@ -50,8 +50,57 @@ namespace InterchangeArchitect.Settings
 
         [SettingsUIHidden] public bool ShapeGround { get; set; }
 
+        // The planner's tunable numbers, set from the panel's Tuning block. Each is pushed into the core planner as an
+        // override, so a slider takes effect on the next plan: no rebuild, no restart, and the file stays for anything the
+        // panel doesn't show.
+        /// <summary>Interface language: "zh" or "en". Saved with the other panel settings, set by the panel button.</summary>
+        [SettingsUIHidden] public string Language { get; set; }
+
+        // The language a fresh install starts in. The private build define IA_ZH_DEFAULT (our own copy, Chinese first); the
+        // submitted source is built without it and starts in English, the language of the rest of the mod.
+#if IA_ZH_DEFAULT
+        private const string DefaultLanguage = "zh";
+#else
+        private const string DefaultLanguage = "en";
+#endif
+        [SettingsUIHidden] public float SplitDegrees { get; set; }
+        [SettingsUIHidden] public float DepartureDegrees { get; set; }
+        [SettingsUIHidden] public float JointBand { get; set; }
+        [SettingsUIHidden] public float GradeBoost { get; set; }
+        [SettingsUIHidden] public int IgnoreRules { get; set; }
+
+        /// <summary>
+        /// The reload button: forget the panel values, read the tuning file again and take its numbers into the settings, so
+        /// the sliders show what the planner will use and a file edited outside the game takes effect at once.
+        /// </summary>
+        public void PullTuning()
+        {
+            Core.PlannerTuning.Reload();
+            SplitDegrees = Core.PlannerTuning.Get(Core.PlannerTuning.SplitDegrees, SplitDegrees);
+            DepartureDegrees = Core.PlannerTuning.Get(Core.PlannerTuning.DepartureDegrees, DepartureDegrees);
+            JointBand = Core.PlannerTuning.Get(Core.PlannerTuning.JointBand, JointBand);
+            GradeBoost = Core.PlannerTuning.Get(Core.PlannerTuning.GradeBoost, GradeBoost);
+            IgnoreRules = (int)System.Math.Round(Core.PlannerTuning.Get(Core.PlannerTuning.IgnoreRules, IgnoreRules));
+            PushTuning();
+        }
+
+        /// <summary>Hands every panel tuning value to the core planner (it wins over the tuning file).</summary>
+        public void PushTuning()
+        {
+            Core.PlannerTuning.Set(Core.PlannerTuning.SplitDegrees, SplitDegrees);
+            Core.PlannerTuning.Set(Core.PlannerTuning.DepartureDegrees, DepartureDegrees);
+            Core.PlannerTuning.Set(Core.PlannerTuning.JointBand, JointBand);
+            Core.PlannerTuning.Set(Core.PlannerTuning.GradeBoost, GradeBoost);
+            Core.PlannerTuning.Set(Core.PlannerTuning.IgnoreRules, IgnoreRules);
+        }
+
         /// <summary>The settings a plan depends on, as one string: a plan made under another one is stale.</summary>
-        public string PlanSignature() => Priority + "|" + Size.ToString("R", System.Globalization.CultureInfo.InvariantCulture) + "|" + ShapeGround;
+        public string PlanSignature() => Priority + "|" + Size.ToString("R", System.Globalization.CultureInfo.InvariantCulture) + "|" + ShapeGround
+            + "|" + SplitDegrees.ToString("R", System.Globalization.CultureInfo.InvariantCulture)
+            + "|" + DepartureDegrees.ToString("R", System.Globalization.CultureInfo.InvariantCulture)
+            + "|" + JointBand.ToString("R", System.Globalization.CultureInfo.InvariantCulture)
+            + "|" + GradeBoost.ToString("R", System.Globalization.CultureInfo.InvariantCulture)
+            + "|" + IgnoreRules;
 
         [Exclude]
         [SettingsUIButton]
@@ -73,6 +122,13 @@ namespace InterchangeArchitect.Settings
             Priority = Core.Priority.Balanced;
             Size = 0.5f;
             ShapeGround = true;
+            // The values this build was tuned with: the same defaults as InterchangeArchitect.tuning.txt.
+            Language = DefaultLanguage;
+            SplitDegrees = 15f;
+            DepartureDegrees = 16f;
+            JointBand = 7.5f;
+            GradeBoost = 1.2f;
+            IgnoreRules = 1;
         }
 
         /// <summary>

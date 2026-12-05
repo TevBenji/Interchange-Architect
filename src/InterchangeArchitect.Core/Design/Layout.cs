@@ -678,8 +678,9 @@ namespace InterchangeArchitect.Core.Design
         /// An entry's lead is the same, mirrored, ending at the merge.
         /// </summary>
         private static Path ExitLead(float2 node, float angle, float clear, float total, out float exempt, float side = -1f, bool parallel = false, float radius = Standards.LeadRadius,
-            float departureDegrees = Standards.DepartureDegrees)
+            float departureDegrees = float.NaN)
         {
+            if (float.IsNaN(departureDegrees)) departureDegrees = Standards.DepartureDegrees;
             float departure = math.radians(departureDegrees);
             float arc = radius * (math.acos(math.clamp(math.cos(departure) - clear / radius, -1f, 1f)) - departure);
             exempt = arc + 2f;
@@ -693,8 +694,9 @@ namespace InterchangeArchitect.Core.Design
         }
 
         private static Path EntryLead(float2 node, float angle, float clear, float total, out float exempt, bool parallel = false, float side = -1f, float radius = Standards.LeadRadius,
-            float departureDegrees = Standards.DepartureDegrees)
+            float departureDegrees = float.NaN)
         {
+            if (float.IsNaN(departureDegrees)) departureDegrees = Standards.DepartureDegrees;
             // Built backwards from the merge as a left-curving path, then turned round.
             float departure = math.radians(departureDegrees);
             float arc = radius * (math.acos(math.clamp(math.cos(departure) - clear / radius, -1f, 1f)) - departure);
@@ -733,7 +735,7 @@ namespace InterchangeArchitect.Core.Design
         /// ramps parting 5° apart even with one curving away (docs/PLANNER-REQUESTS 10, t-hill-two-way and t-compact-next); its
         /// 3° allowance was measured only beside a straight main line (GAME-FACTS 6).
         /// </summary>
-        public const float SplitDepartureDegrees = Standards.StraightSplitDegrees + 1f;
+        public static float SplitDepartureDegrees => Standards.StraightSplitDegrees + 1f;
 
         /// <summary>
         /// A loop's lead curves away on the loop's own side at twice its radius, so the loop eases in and out like a spiral (a
@@ -758,7 +760,7 @@ namespace InterchangeArchitect.Core.Design
                 case AnchorKind.Branch:
                 {
                     var node = Nodes[anchor.Node];
-                    float clear = 2f * clearHalfWidth + 1.5f;
+                    float clear = 2f * clearHalfWidth + 1.5f + Standards.SplitClearExtra;
                     if (anchor.Straight)
                     {
                         // Straight on, as far as the ramp needs before it turns: across the through road, round a loop.
@@ -949,6 +951,30 @@ namespace InterchangeArchitect.Core.Design
             if (spec.MinimumRadius > 0f)
                 for (int r = 0; r < radii.Length; r++) radii[r] = math.max(spec.MinimumRadius, radii[r]);
             var candidates = new List<Candidate>();
+            // P1: each pose's heading once, and per radius and side the centre it turns round — the same for every pair it is
+            // tried with, where the search used to work them out again for each of its thousands of tries.
+            var startHeading = new float2[starts.Count];
+            var endHeading = new float2[ends.Count];
+            for (int s = 0; s < starts.Count; s++) startHeading[s] = Plan.Direction(starts[s].Angle);
+            for (int e = 0; e < ends.Count; e++) endHeading[e] = Plan.Direction(ends[e].Angle);
+            var startCentre = new float2[starts.Count * radii.Length * 2];
+            var endCentre = new float2[ends.Count * radii.Length * 2];
+            for (int s = 0; s < starts.Count; s++)
+                for (int r = 0; r < radii.Length; r++)
+                {
+                    float2 side = Plan.Left(startHeading[s]) * First(spec, radii[r]);
+                    startCentre[(s * radii.Length + r) * 2] = starts[s].Point - side;
+                    startCentre[(s * radii.Length + r) * 2 + 1] = starts[s].Point + side;
+                }
+            for (int e = 0; e < ends.Count; e++)
+                for (int r = 0; r < radii.Length; r++)
+                {
+                    float2 side = Plan.Left(endHeading[e]) * radii[r];
+                    endCentre[(e * radii.Length + r) * 2] = ends[e].Point - side;
+                    endCentre[(e * radii.Length + r) * 2 + 1] = ends[e].Point + side;
+                }
+            float leastRadius = float.MaxValue;
+            foreach (float tried in radii) leastRadius = math.min(leastRadius, tried);
             for (int s = 0; s < starts.Count; s++)
                 for (int e = 0; e < ends.Count; e++)
                 {
@@ -959,6 +985,14 @@ namespace InterchangeArchitect.Core.Design
                     // half of one between a highway and a crossroad terminal.
                     float expected = Plan.Wrap(b.Angle - a.Angle);
                     if (loop && expected > 0f) expected -= 2f * math.PI;
+                    // P2: a path is never shorter than its chord, nor than the turn it makes at the smallest radius it may
+                    // use: a pair already over the length budget never reaches the curve fit.
+                    if (spec.MostLength > 0f)
+                    {
+                        float leads = a.LeadPath.Length + b.LeadPath.Length;
+                        if (chord + leads > spec.MostLength
+                            || math.max(0f, math.abs(expected) - 0.05f) * leastRadius + leads > spec.MostLength) continue;
+                    }
                     if (spec.ContinuousTurn)
                     {
                         foreach (float ratio in new[] { 1f, 0.6f, 1.6f })
@@ -980,7 +1014,10 @@ namespace InterchangeArchitect.Core.Design
                         {
                             var (s0, s1) = AllKinds[kind];
                             if (!KindAllowed(spec.Form, s0, s1)) continue;
-                            if (!CscLength(a.Point, a.Angle, b.Point, b.Angle, s0 * First(spec, radii[r]), s1 * radii[r], out float length, out float turn, out float first, out float second)) continue;
+                            float radius0 = s0 * First(spec, radii[r]), radius1 = s1 * radii[r];
+                            float2 centre0 = startCentre[(s * radii.Length + r) * 2 + (s0 > 0 ? 1 : 0)];
+                            float2 centre1 = endCentre[(e * radii.Length + r) * 2 + (s1 > 0 ? 1 : 0)];
+                            if (!CscCentre(centre0, centre1, a.Angle, b.Angle, radius0, radius1, out float length, out float turn, out float first, out float second)) continue;
                             if (math.abs(turn - expected) > 0.05f) continue;
                             // A loop is one tight circle: its two arcs both turn right, with little straight between.
                             if (spec.Form == RampForm.Loop && (first > -0.3f || second > -0.3f)) continue;
@@ -1100,11 +1137,24 @@ namespace InterchangeArchitect.Core.Design
 
         /// <summary>CSC length and turns without building the path (the search tries thousands).</summary>
         internal static bool CscLength(float2 from, float fromAngle, float2 to, float toAngle, float radius0, float radius1,
+            out float length, out float turn, out float first, out float second) =>
+            CscLength(from, Plan.Direction(fromAngle), fromAngle, to, Plan.Direction(toAngle), toAngle, radius0, radius1,
+                out length, out turn, out first, out second);
+
+        /// <summary>The same, each end's heading vector given: the search hoists it out of its thousands of tries.</summary>
+        internal static bool CscLength(float2 from, float2 fromHeading, float fromAngle, float2 to, float2 toHeading, float toAngle,
+            float radius0, float radius1, out float length, out float turn, out float first, out float second) =>
+            CscCentre(from + Plan.Left(fromHeading) * radius0, to + Plan.Left(toHeading) * radius1, fromAngle, toAngle,
+                radius0, radius1, out length, out turn, out first, out second);
+
+        /// <summary>
+        /// The CSC between two turn centres, false when the circles leave no straight between them. The centres depend on the
+        /// pose, the radius and the side alone, so the search works them out once and only compares here.
+        /// </summary>
+        internal static bool CscCentre(float2 centre0, float2 centre1, float fromAngle, float toAngle, float radius0, float radius1,
             out float length, out float turn, out float first, out float second)
         {
             length = turn = first = second = 0f;
-            float2 centre0 = from + Plan.Left(Plan.Direction(fromAngle)) * radius0;
-            float2 centre1 = to + Plan.Left(Plan.Direction(toAngle)) * radius1;
             float2 between = centre1 - centre0;
             float distance = math.length(between);
             float difference = radius1 - radius0;
@@ -1204,6 +1254,10 @@ namespace InterchangeArchitect.Core.Design
             crossings = 0;
             rampCrossings = 0;
             loopCrossings = 0;
+            // P4: a path whose whole box misses the area's box holds no point inside the area, so it fails before it is sampled.
+            var box = path.Bounds();
+            if (box.Max.x < Site.BoundaryMinimum.x || box.Min.x > Site.BoundaryMaximum.x
+                || box.Max.y < Site.BoundaryMinimum.y || box.Min.y > Site.BoundaryMaximum.y) return "it would leave the area";
             var points = path.Sample(Step, out var stations);
             int count = points.Length;
             float length = path.Length;
@@ -1214,7 +1268,7 @@ namespace InterchangeArchitect.Core.Design
             var close = new List<int>();
             var closeRole = new List<Role>();
             float reach = halfWidth + 13f;
-            for (int i = 0; i + 1 < count; i++)
+            string Segment(int i, bool record)
             {
                 near.Clear();
                 index.Within((points[i] + points[i + 1]) * 0.5f, reach + Step, near);
@@ -1230,26 +1284,41 @@ namespace InterchangeArchitect.Core.Design
                     float2 b0 = strand.Points[segment], b1 = strand.Points[segment + 1];
                     float distance = Plan.DistanceToSegment(points[i], b0, b1, out _);
                     if (distance < halfWidth + strand.HalfWidth + 1f) { isClose = true; role = strand.Role; }
-                    if (Plan.Intersect(points[i], points[i + 1], b0, b1, out float along, out _))
+                    if (!Plan.Intersect(points[i], points[i + 1], b0, b1, out float along, out _)) continue;
+                    float sine = math.abs(Plan.Cross(math.normalizesafe(points[i + 1] - points[i]), math.normalizesafe(b1 - b0)));
+                    float minimumDegrees = GradeCollectorApproaches && turningRamp && (strand.Role == Role.Direct || strand.Role == Role.SemiDirect) ? 45f : Standards.MinimumCrossingDegrees;
+                    if (sine < math.sin(math.radians(minimumDegrees))) return "it would cross " + Words(strand.Role) + " too shallowly";
+                    float station = math.lerp(stations[i], stations[i + 1], along);
+                    if (record)
                     {
-                        float sine = math.abs(Plan.Cross(math.normalizesafe(points[i + 1] - points[i]), math.normalizesafe(b1 - b0)));
-                        float minimumDegrees = GradeCollectorApproaches && turningRamp && (strand.Role == Role.Direct || strand.Role == Role.SemiDirect) ? 45f : Standards.MinimumCrossingDegrees;
-                        if (sine < math.sin(math.radians(minimumDegrees))) return "it would cross " + Words(strand.Role) + " too shallowly";
-                        float station = math.lerp(stations[i], stations[i + 1], along);
                         crossingsAt.Add((station, (halfWidth + strand.HalfWidth + 1f) / sine + Step));
                         if (strand.Role != Role.Mainline && strand.Role != Role.Trunk && strand.Role != Role.Collector && strand.Role != Role.Split) rampCrossings++;
                         if (strand.Role == Role.Loop && math.abs(strand.Path.Turn) >= 2.4f) loopCrossings++;
-                        if ((climbStart > 0f && station < climbStart) || (climbEnd > 0f && station > length - climbEnd))
-                        {
-                            // Low here, so the other road must be the one above: not a main line, nor a ramp near its own ends.
-                            bool under = strand.Role == Role.Mainline || strand.Role == Role.Collector || strand.Role == Role.Trunk || strand.Role == Role.Split;
-                            float room = math.max(climbStart, climbEnd), there = strand.Stations[segment];
-                            if (under || there < room || there > strand.Path.Length - room)
-                                return "it would cross " + Words(strand.Role) + " before it can climb over it";
-                        }
+                    }
+                    if ((climbStart > 0f && station < climbStart) || (climbEnd > 0f && station > length - climbEnd))
+                    {
+                        // Low here, so the other road must be the one above: not a main line, nor a ramp near its own ends.
+                        bool under = strand.Role == Role.Mainline || strand.Role == Role.Collector || strand.Role == Role.Trunk || strand.Role == Role.Split;
+                        float room = math.max(climbStart, climbEnd), there = strand.Stations[segment];
+                        if (under || there < room || there > strand.Path.Length - room)
+                            return "it would cross " + Words(strand.Role) + " before it can climb over it";
                     }
                 }
-                if (isClose) { close.Add(i); closeRole.Add(role); }
+                if (record && isClose) { close.Add(i); closeRole.Add(role); }
+                return null;
+            }
+            // P3: a coarse pass first, every third sample — a sample the fine pass takes too, so a path turned down here is
+            // turned down there as well. Most candidates fail, and this finds their breach in a third of the buckets.
+            if (count > 8)
+                for (int i = 0; i + 1 < count; i += 3)
+                {
+                    string early = Segment(i, false);
+                    if (early != null) return early;
+                }
+            for (int i = 0; i + 1 < count; i++)
+            {
+                string why = Segment(i, true);
+                if (why != null) return why;
             }
             string existingRoad = AlongExistingRoad(points, halfWidth);
             if (existingRoad != null) return existingRoad;

@@ -469,7 +469,7 @@ namespace InterchangeArchitect.Core.Design
 
         /// <summary>A highway that bends more than this through the junction isn't one road carrying on: a player's bent highways
         /// reach about 60° (28 November 2026 play log); a right angle is two roads.</summary>
-        public const float MostBend = 75f;
+        public static float MostBend => Tuning.Get("mostbend", 90f);
 
         private void Classify()
         {

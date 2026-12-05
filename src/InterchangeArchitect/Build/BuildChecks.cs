@@ -46,6 +46,27 @@ namespace InterchangeArchitect.Build
             "a city road the game takes down and puts back on the very same line with the same prefab (it rejoins a road's edges under a new bridge)",
         };
 
+        /// <summary>
+        /// A player can let a refused build go through anyway, as Anarchy does for hand-placed pieces: a file named
+        /// InterchangeArchitect.forcebuild in the game's LocalLow folder turns it on. The author left this out on purpose
+        /// (every forced build in the test city came out wrong), so it is opt-in and every forced mark is written to the log.
+        /// </summary>
+        public static bool ForceAnywhere
+        {
+            get
+            {
+                try
+                {
+                    return System.IO.File.Exists(System.IO.Path.Combine(
+                        System.Environment.GetFolderPath(System.Environment.SpecialFolder.UserProfile),
+                        "AppData", "LocalLow", "Colossal Order", "Cities Skylines II", "InterchangeArchitect.forcebuild"));
+                }
+                catch
+                {
+                    return false;
+                }
+            }
+        }
         /// <summary>Which entry lets this mark through, or null when it stops the build.</summary>
         public static string Allows(GateError error, IReadOnlyList<PlanJoint> joints)
         {

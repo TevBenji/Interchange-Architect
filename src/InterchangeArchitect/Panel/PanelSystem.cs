@@ -26,6 +26,7 @@ namespace InterchangeArchitect.Panel
         private bool _published, _updateFailed;
         private int _version;
         private string _settingsJson = "";
+        private string _lastState = "{}";
 
         [Preserve]
         protected override void OnCreate()
@@ -64,6 +65,52 @@ namespace InterchangeArchitect.Panel
                     SavePlanSetting(settings => settings.Size = (float)Math.Max(0, Math.Min(1, Math.Round(value * 10) / 10)));
                 });
                 Trigger<bool>("setShapeGround", value => SavePlanSetting(settings => settings.ShapeGround = value));
+                // The reload button: forget the panel numbers, read the tuning file again, and plan with what it says.
+                Trigger("reloadTuning", () => SavePlanSetting(settings => settings.PullTuning()));
+                // The language button: saved like the panel place, and no plan depends on it.
+                Trigger<string>("setLanguage", value => SavePanel(settings => settings.Language = value == "en" ? "en" : "zh"));
+                // Diagnostics: the panel's state, the tuning file and the end of the log in one file to send with a bug report.
+                Trigger("exportDiagnostics", () => Safe("exportDiagnostics", () =>
+                {
+                    string home = System.Environment.GetFolderPath(System.Environment.SpecialFolder.UserProfile);
+                    string folder = System.IO.Path.Combine(home, "AppData", "LocalLow", "Colossal Order", "Cities Skylines II");
+                    string target = System.IO.Path.Combine(folder, "Logs", "InterchangeArchitect-diagnostics.txt");
+                    var text = new StringBuilder();
+                    text.AppendLine("Interchange Architect diagnostics " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
+                    text.AppendLine("--- panel state ---");
+                    text.AppendLine(_lastState);
+                    text.AppendLine("--- tuning file ---");
+                    string tuning = System.IO.Path.Combine(folder, "InterchangeArchitect.tuning.txt");
+                    text.AppendLine(System.IO.File.Exists(tuning) ? System.IO.File.ReadAllText(tuning) : "(none)");
+                    text.AppendLine("--- log tail ---");
+                    string log = System.IO.Path.Combine(folder, "Logs", "InterchangeArchitect.log");
+                    if (System.IO.File.Exists(log))
+                    {
+                        string[] lines = System.IO.File.ReadAllLines(log);
+                        int from = Math.Max(0, lines.Length - 200);
+                        for (int index = from; index < lines.Length; index++) text.AppendLine(lines[index]);
+                    }
+                    System.IO.File.WriteAllText(target, text.ToString());
+                    Mod.Logger.Info("Interchange Architect: diagnostics written to " + target);
+                }));
+                // The panel's tuning sliders: clamped here, saved, pushed into the planner, and the plan is made again.
+                AddBinding(new TriggerBinding<string, double>(Group, "setTuning", (key, value) => Safe("setTuning", () =>
+                {
+                    if (key == null || double.IsNaN(value) || double.IsInfinity(value)) return;
+                    SavePlanSetting(settings =>
+                    {
+                        switch (key)
+                        {
+                            case "split": settings.SplitDegrees = (float)Math.Max(8, Math.Min(30, value)); break;
+                            case "departure": settings.DepartureDegrees = (float)Math.Max(8, Math.Min(30, value)); break;
+                            case "band": settings.JointBand = (float)Math.Max(3.5, Math.Min(8, value)); break;
+                            case "grade": settings.GradeBoost = (float)Math.Max(1, Math.Min(1.8, value)); break;
+                            case "ignore": settings.IgnoreRules = (int)Math.Round(Math.Max(0, Math.Min(511, value))); break;
+                            default: return;
+                        }
+                        settings.PushTuning();
+                    });
+                })));
                 AddBinding(new TriggerBinding<double, double>(Group, "setPanelPlace", (x, y) => Safe("setPanelPlace", () => SavePanel(settings =>
                 {
                     if (double.IsNaN(x) || double.IsInfinity(x) || double.IsNaN(y) || double.IsInfinity(y)) return;
@@ -131,7 +178,8 @@ namespace InterchangeArchitect.Panel
                 if (current && state.Stage == ToolStage.Closed) return;
                 string settingsJson = SettingsJson(settings);
                 if (current && settingsJson == _settingsJson) return;
-                _state.Update(StateJson(state, settingsJson));
+                _lastState = StateJson(state, settingsJson);
+                _state.Update(_lastState);
                 _version = state.Version;
                 _settingsJson = settingsJson;
                 _published = true;
@@ -153,6 +201,12 @@ namespace InterchangeArchitect.Panel
             json.Append(",\"priority\":"); String(json, settings.Priority.ToString());
             json.Append(",\"size\":").Append(Number(settings.Size));
             json.Append(",\"shapeGround\":").Append(settings.ShapeGround ? "true" : "false");
+            json.Append(",\"language\":"); String(json, settings.Language);
+            json.Append(",\"tuning\":{\"split\":").Append(Number(settings.SplitDegrees));
+            json.Append(",\"departure\":").Append(Number(settings.DepartureDegrees));
+            json.Append(",\"band\":").Append(Number(settings.JointBand));
+            json.Append(",\"grade\":").Append(Number(settings.GradeBoost));
+            json.Append(",\"ignore\":").Append(Integer(settings.IgnoreRules)).Append('}');
             return json.Append('}').ToString();
         }
 

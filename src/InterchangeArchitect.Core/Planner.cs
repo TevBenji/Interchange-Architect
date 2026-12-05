@@ -204,7 +204,10 @@ namespace InterchangeArchitect.Core
                         if (a != b && Site.Halves(Ends[a], Ends[b]) && (Ends[a].Back != null || Ends[b].Back != null)
                             && !Site.Halves(Ends[a].Back ?? Ends[a], Ends[b].Back ?? Ends[b]))
                         { kept.Add(Ends[a]); kept.Add(Ends[b]); }
-            bool Rebuild(OpenEnd end) => end?.Back != null && !kept.Contains(end) && (!highwaysOnly || Modes.Of(end) == LegClass.Highway);
+            // A level end whose stretch further out climbs over the game's merge grade: carrying the road on from the rebuilt
+            // start, the game would merge the two edges and refuse them (GameRules.SteepMerge), so that road keeps its level end.
+            bool Steeper(OpenEnd end) => end?.Back != null && !GameRules.SteepMerge(end) && GameRules.SteepMerge(end.Back);
+            bool Rebuild(OpenEnd end) => end?.Back != null && !kept.Contains(end) && !Steeper(end) && (!highwaysOnly || Modes.Of(end) == LegClass.Highway);
             if (Ends == null || !System.Array.Exists(Ends, Rebuild)) return null;
             if (highwaysOnly && !System.Array.Exists(Ends, end => end?.Back != null && !Rebuild(end))) return null;
             var copy = (PlanRequest)MemberwiseClone();
@@ -498,15 +501,37 @@ namespace InterchangeArchitect.Core
             // Twenty separate open ends enter the best-effort network search. Smaller sites keep their full design search.
             if ((request?.Ends?.Length ?? 0) < 20)
             {
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                int passes = 1;
+                PassSeconds.Clear();
+                // Only the outermost plan owns the clock: a nested plan (the highways read as streets) must not reset it.
+                if (PlanDepth++ == 0) SincePlanStart.Restart();
                 var plan = PlanSite(request, cancel);
-                // A wide arterial can feed a grade-separated fan or remain the street at a service interchange.
-                // If dividing it leaves ends behind, retain the original street topology as a candidate.
-                if (Site.HasWideApproaches(request) && (!plan.Buildable || plan.Unconnected.Count > 0) &&
-                    System.Array.Exists(request.Ends, end => end != null && !Site.Invisible(end) && Modes.IsStreet(Modes.Of(end))))
-                    plan = Keep(plan, PlanSite(request.WithTwoWayArterials(), cancel), Site.WideRoadCount(request) > 6);
-                if (!plan.Buildable) plan = AsStreets(request, plan, cancel);
+                // A pick names one family: the fallbacks plan other families (widened arterials, the highways read as
+                // streets), so on a pick they only cost time, and their messages are dropped with the plan they belong to.
+                if (!Design.Picker.Picking(request))
+                {
+                    // A wide arterial can feed a grade-separated fan or remain the street at a service interchange.
+                    // If dividing it leaves ends behind, retain the original street topology as a candidate.
+                    if (!OverBudget() && Site.HasWideApproaches(request) && (!plan.Buildable || plan.Unconnected.Count > 0) &&
+                        System.Array.Exists(request.Ends, end => end != null && !Site.Invisible(end) && Modes.IsStreet(Modes.Of(end))))
+                    {
+                        passes++;
+                        plan = Keep(plan, PlanSite(request.WithTwoWayArterials(), cancel), Site.WideRoadCount(request) > 6);
+                    }
+                    if (!plan.Buildable && !OverBudget()) { passes++; plan = AsStreets(request, plan, cancel); }
+                }
+                var stops = new List<string>();
+                for (int i = 0; i < PassSeconds.Count && i < 12; i++) stops.Add(string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0:0.0}", PassSeconds[i]));
+                plan.Messages.Add(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                    "Timing: plan {0:0.0} s in {1} PlanSite pass(es), {2} attempt(s) [{3}] s",
+                    clock.Elapsed.TotalSeconds, passes, PassSeconds.Count, string.Join(" + ", stops)));
+                if (OverBudget())
+                    plan.Messages.Add("Timing: stopped at the time budget (budgetseconds) before the full search: raise it, or draw a smaller area, for a complete answer.");
+                PlanDepth--;
                 return plan;
             }
+            PlanDepth--;
             return PlanLarge(request, new LargeSiteSearch(cancel));
         }
 
@@ -620,8 +645,14 @@ namespace InterchangeArchitect.Core
             if (request != null && request.Ends != null && request.Ends.Length > 0 && Shortfall(plan) > 0)
             {
                 var back = request.Back();
-                var rebuilt = back != null ? PlanAt(back, cancel) : null;
+                // A pick is answered from the family it names: rebuilding the ends replans the same family on a site the
+                // picker will not show, which doubles the wait to report the same refusal.
+                var rebuilt = back != null && !Design.Picker.Picking(request) ? PlanAt(back, cancel) : null;
                 if (rebuilt != null) plan = Keep(plan, rebuilt);
+                // A pick is answered from the one design family it names: the sweeps below only replan other lengths and
+                // sizes of a family the pick will not show, so on a pick they just make a failure slower to report.
+                if (!Design.Picker.Picking(request) && !OverBudget() && Tuning.Get("sizescans", 1f) >= 0.5f)
+                {
                 // Multiple approach fans need room for broad curves between diverges. Try the intermediate spacing before compact tapers.
                 bool wideFans = request.Size >= 0.5f && Design.Site.WideRoadCount(request) > 6;
                 if (wideFans)
@@ -643,6 +674,7 @@ namespace InterchangeArchitect.Core
                 if (!wideFans && Shortfall(plan) > 0 && request.Size >= 0.5f && Design.Site.HasWideApproaches(request))
                     plan = Keep(plan, PlanAt(request.At(request.Size * 0.5f, false), cancel));
                 // Nothing fits even rebuilt: say why, measured to where the roads could start.
+                }
                 if (!plan.Buildable && rebuilt != null) plan = rebuilt;
             }
             Design.Picker.Finish(request, plan);
@@ -688,13 +720,33 @@ namespace InterchangeArchitect.Core
         /// </summary>
         private static InterchangePlan PlanAt(PlanRequest request, CancellationToken cancel)
         {
+            var watch = Stopwatch.StartNew();
             var plan = PlanOnFrame(request, cancel);
-            for (int frame = 1; frame < plan.Frames && frame < Design.Site.MostTries && Shortfall(plan) > 0; frame++)
+            // A pick answers from the family it names: shifting the ends along it only replans the same family, so one
+            // frame is enough (the frames exist to fit more of a family, which the picker isn't asking for).
+            int frames = Design.Picker.Picking(request) ? 1 : math.min(plan.Frames, Design.Site.MostTries);
+            for (int frame = 1; frame < frames && Shortfall(plan) > 0 && !OverBudget(); frame++)
             {
                 cancel.ThrowIfCancellationRequested();
                 plan = Keep(plan, PlanOnFrame(request.OnFrame(frame), cancel));
             }
+            // Every full attempt on this site, for the log: which of them the time goes to.
+            PassSeconds.Add(watch.Elapsed.TotalSeconds);
             return plan;
+        }
+
+        /// <summary>Each full attempt's seconds this plan, in order (see <see cref="Plan"/>).</summary>
+        internal static readonly List<double> PassSeconds = new List<double>();
+
+        /// <summary>Counts from the start of a plan, so a run can stop starting new attempts once its budget is spent.</summary>
+        private static readonly Stopwatch SincePlanStart = Stopwatch.StartNew();
+        private static int PlanDepth;
+
+        /// <summary>Whether the plan's time budget ("budgetseconds", 0: no limit) is spent: no new attempt is started then.</summary>
+        internal static bool OverBudget()
+        {
+            float budget = Tuning.Get("budgetseconds", 0f);
+            return budget > 0f && SincePlanStart.Elapsed.TotalSeconds >= budget;
         }
 
         private static InterchangePlan PlanOnFrame(PlanRequest request, CancellationToken cancel)

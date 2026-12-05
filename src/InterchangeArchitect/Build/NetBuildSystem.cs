@@ -246,11 +246,11 @@ namespace InterchangeArchitect.Build
                     ReviewTemporaries(ref verdict);
                     if (verdict == false) { Clear(frame, "cleared after review"); return; }
                     // The test runner's "apply anyway" forces every mark, to see what the game builds.
-                    var gate = ErrorGate.Judge(errors, _order.Joints, verdict == true);
+                    var gate = ErrorGate.Judge(errors, _order.Joints, verdict == true || GateAllowList.ForceAnywhere);
                     _allowed.AddRange(gate.Allowed);
                     _forced.AddRange(gate.Forced);
                     foreach (var line in _allowed) Mod.Logger.Info("Interchange Architect roads: " + line);
-                    foreach (var mark in _forced) Mod.Logger.Info("Interchange Architect roads: forced for the test runner: " + mark.Text);
+                    foreach (var mark in _forced) Mod.Logger.Info("Interchange Architect roads: forced (rebuild with the forcebuild file present): " + mark.Text);
                     var refused = gate.Refused.Select(mark => mark.Text).ToList();
                     _refusedMarks.AddRange(gate.Refused);
                     // Temporaries marked with an error but with no icon to name the reason still stop the build.

@@ -350,6 +350,8 @@ namespace InterchangeArchitect.Tool
                     run.Report.Add(run.Order.FellBack.Count == 0 ? $"Ramps made in the style of the Road Builder highway '{run.RoadBuilderStyle}'."
                         : "Road Builder's ramps weren't ready in time, so the ramps are the game's own highways.");
                 if (roads.Allowed.Count > 0) run.Report.Add($"{BuildChecks.Words(roads.Allowed.Count, "harmless mark")} of the game's let through (the log lists them).");
+                // Forced marks are the build's weak spots: the game refused that shape and the forcebuild file let it through.
+                if (roads.Forced.Count > 0) run.Report.Add($"{BuildChecks.Words(roads.Forced.Count, "mark")} forced through where the game refused: those spots may look or drive wrong.");
                 foreach (var line in checks.Lines) Log("check: " + line);
                 FinishBuild(true, summary);
             }

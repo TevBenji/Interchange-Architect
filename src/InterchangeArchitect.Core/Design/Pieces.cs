@@ -445,6 +445,21 @@ namespace InterchangeArchitect.Core.Design
                 // Nothing free within reach: the even place itself, in the zone (most zones keep a margin, and the rule check
                 // judges the pillar and the parting there); a piece over 80 m is refused outright.
                 if (float.IsNaN(best) && needed && target >= low && target <= high) best = target;
+                // Still no cut, but the stretch left is longer than the game builds one (the node offsets and the zones
+                // around it reach past the even place): cut it anyway, keeping the piece ends a minimum apart. A place no
+                // zone blocks is taken where there is one — a split's branches must part before their first pieces end, a
+                // lead must run clear — and only a stretch whose every metre a zone covers is cut through one.
+                if (float.IsNaN(best) && rest > limit)
+                {
+                    float forcedLow = previous + minimum, forcedHigh = b - minimum;
+                    if (forcedHigh > forcedLow + 0.5f)
+                    {
+                        float clear = float.NaN;
+                        for (float station = math.ceil(forcedLow); station <= forcedHigh; station += 1f)
+                            if (!Blocked(station) && (float.IsNaN(clear) || math.abs(station - target) < math.abs(clear - target))) clear = station;
+                        best = float.IsNaN(clear) ? math.clamp(target, forcedLow, forcedHigh) : clear;
+                    }
+                }
                 if (float.IsNaN(best)) break;
                 cuts.Add(best);
                 previous = best;

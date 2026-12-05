@@ -112,17 +112,20 @@ namespace InterchangeArchitect.Core.Design
             }
             // A pick this kind of site can't take is settled on the first try: the tight and rebuilt tries needn't search again.
             if (picking && Picker.Settled(request)) { Picker.Fail(site, request, plan, ends, null, new List<string>()); return; }
+            var clock = System.Diagnostics.Stopwatch.StartNew();
             var results = Evaluate(site, cancel);
             plan.DesignsTried = results.Count;
             var solved = new List<Result>();
             foreach (var result in results) if (result.Failure == null) solved.Add(result);
             solved.Sort(Compare);
             plan.DesignsPassed = solved.Count;
+            double geometrySeconds = clock.Elapsed.TotalSeconds;
             // The design picker: what fits here, then only the picked family's or recipe's designs from here on.
             Picker.Record(site, request, plan, results, solved, cancel);
             if (picking) solved = Picker.Picked(request, solved);
             var refused = new List<string>();
             var best = Choose(site, request, plan, solved, refused, cancel);
+            plan.Messages.Add(string.Format("Timing: geometry {0:0.0} s, rules {1:0.0} s", geometrySeconds, clock.Elapsed.TotalSeconds - geometrySeconds));
             // Nothing serves every turn within the rules: on the tight try, the designs again, each allowed to leave out a turn
             // (then two) whose ramp can't fit.
             for (int leaveOut = 1; leaveOut <= 2 && best == null && site.Tight && !picking && (site.Kind == SiteKind.System3 || site.Kind == SiteKind.System4); leaveOut++)
@@ -176,10 +179,11 @@ namespace InterchangeArchitect.Core.Design
                     return;
                 }
             }
-            if (best == null && picking) { Picker.Fail(site, request, plan, ends, Short(site), refused); return; }
+            if (best == null && picking) { Diagnose(plan, results, solved, refused); Picker.Fail(site, request, plan, ends, Short(site), refused); return; }
             if (best == null)
             {
                 plan.SummaryLine = ends + ": no design fits.";
+                Diagnose(plan, results, solved, refused);
                 plan.Messages.Add(Short(site) ?? Explain(results, refused, site.Standards.Size));
                 if (Steep(site) is string steep) plan.Messages.Add(steep);
                 return;
@@ -228,7 +232,14 @@ namespace InterchangeArchitect.Core.Design
                 string label = Label.Name(result.Layout, result.Design, (int)result.Metrics[(int)Term.Levels]);
                 if (best != null && labels.Contains(label) && spare.Count >= Alternatives) continue;
                 var built = Checked(site, request, result, plan.Movements, out var broken);
-                if (broken.Count > 0) { refused.Add(result.Design.Key + ": " + broken[0]); if (best == null) gameRefused ??= broken.Find(GameRefusal.Said); continue; }
+                if (broken.Count > 0)
+                {
+                    // Every rule a design broke, not only the first: the log's counts then say how often each rule bit
+                    // (the first line stays the first design's first rule, which the picker's wording quotes).
+                    foreach (string text in broken) refused.Add(result.Design.Key + ": " + text);
+                    if (best == null) gameRefused ??= broken.Find(GameRefusal.Said);
+                    continue;
+                }
                 if (CollectorHybrid(result.Design)) hybrids.Add(built);
                 if (best != null) looked++;
                 if (best == null) best = built;
@@ -518,7 +529,8 @@ namespace InterchangeArchitect.Core.Design
         /// three-lane highways (tests, 28 November 2026): two highways crossing plan with legs 300 m long, not 250 m; a T plans a
         /// trumpet with legs 254 m long, only a ring with 204 m.
         /// </summary>
-        private const float FourWayRoom = 300f, ThreeWayRoom = 250f;
+        private static float FourWayRoom => Tuning.Get("fourwayroom", 200f);
+        private static float ThreeWayRoom => Tuning.Get("threewayroom", 150f);
 
         /// <summary>
         /// A highway running into the area at over 5 %: the game joins a road carried straight on from it with its last edge, so
@@ -592,13 +604,93 @@ namespace InterchangeArchitect.Core.Design
                 counts[cause] = count + 1;
                 if (most == null || counts[cause] > counts[most]) most = cause;
             }
-            if (refused.Count > 0) return "No design passed every rule here (" + refused[0] + "). Try a bigger area or another Size.";
+            if (refused.Count > 0)
+            {
+                string causes = Causes(results, refused);
+                return "No design passed every rule here. Causes: " + causes
+                    + ". First: " + refused[0] + ". Try a bigger area or another Size.";
+            }
             // No design at all: the grammar found no way to pair the roads (two run too nearly side by side).
             if (results.Count == 0 || most == null) return "No design fits here: none of the designs takes roads meeting at this angle. Draw the area where they cross more squarely.";
             // Already at Compact (the last tries always are), a smaller Size doesn't help: only more room does.
             if (most.Contains("leave the area") || most.Contains("no room"))
                 return size <= 0.05f ? "Not enough room for any design here, even at Compact: draw a bigger area." : "Not enough room for any design here: draw a bigger area or set Size towards Compact.";
             return "No design fits here: " + most + ". Try a bigger area or another Size.";
+        }
+
+        /// <summary>
+        /// What the run found, in the log: the designs the site took (six a line) and every failure with how many designs it
+        /// turned down. Says what a picked design actually broke, which the picker's own wording leaves out.
+        /// </summary>
+        private static void Diagnose(InterchangePlan plan, List<Result> results, List<Result> solved, List<string> refused)
+        {
+            for (int first = 0; first < solved.Count; first += 6)
+            {
+                var row = new List<string>();
+                for (int i = first; i < solved.Count && i < first + 6; i++) row.Add(solved[i].Design.Key);
+                plan.Messages.Add("Fits " + (first / 6 + 1) + "/" + ((solved.Count + 5) / 6) + ": " + string.Join(" | ", row));
+            }
+            string causes = Causes(results, refused);
+            if (causes != null) plan.Messages.Add("Causes: " + causes);
+        }
+
+        /// <summary>Every failure of a run, one per rule with how many designs it turned down (null when none).</summary>
+        private static string Causes(List<Result> results, List<string> refused)
+        {
+            var merged = new Dictionary<string, int>();
+            foreach (var result in results)
+            {
+                if (result.Failure == null) continue;
+                string raw = result.Failure;
+                int colon = raw.IndexOf(": ", StringComparison.Ordinal);
+                string cause = Plain(colon >= 0 ? raw.Substring(colon + 2) : raw);
+                merged.TryGetValue(cause, out int was);
+                merged[cause] = was + 1;
+            }
+            // Choose runs twice, so the same design can be refused twice: a line counts once.
+            var seen = new HashSet<string>();
+            foreach (string line in refused)
+            {
+                if (!seen.Add(line)) continue;
+                string cause = Cause(line);
+                merged.TryGetValue(cause, out int was);
+                merged[cause] = was + 1;
+            }
+            if (merged.Count == 0) return null;
+            var ranked = new List<KeyValuePair<string, int>>(merged);
+            ranked.Sort((a, b) => b.Value.CompareTo(a.Value));
+            var parts = new List<string>();
+            for (int i = 0; i < ranked.Count && i < 6; i++) parts.Add(ranked[i].Key + " x" + ranked[i].Value);
+            return string.Join("; ", parts);
+        }
+
+        /// <summary>
+        /// The text with its numbers and places taken out, so one fault counts once however many designs hit it
+        /// ("two roads leaving one joint run side by side at (3320, -328) 4.0 m apart" and "… at (3313, -326) 5.0 m apart"
+        /// read alike).
+        /// </summary>
+        private static string Plain(string text)
+        {
+            var plain = new System.Text.StringBuilder(text.Length);
+            foreach (char c in text)
+            {
+                if (char.IsDigit(c) || c == '.' || c == '-' || c == ',')
+                {
+                    if (plain.Length == 0 || plain[plain.Length - 1] != '#') plain.Append('#');
+                }
+                else plain.Append(c);
+            }
+            string result = plain.ToString();
+            int at = result.IndexOf(" at ", StringComparison.Ordinal);
+            if (at > 12) result = result.Substring(0, at);
+            return result.Trim().TrimEnd('.', ' ');
+        }
+
+        /// <summary>The rule a refused design broke: the design's key dropped, the rest as <see cref="Plain"/> makes it.</summary>
+        private static string Cause(string refusedLine)
+        {
+            int colon = refusedLine.IndexOf(": ", StringComparison.Ordinal);
+            return Plain(colon >= 0 ? refusedLine.Substring(colon + 2) : refusedLine);
         }
     }
 }

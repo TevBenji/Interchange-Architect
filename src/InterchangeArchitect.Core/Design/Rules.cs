@@ -21,7 +21,34 @@ namespace InterchangeArchitect.Core.Design
             var standards = new Standards(plan.Size >= 0f ? plan.Size : request.Size, plan.Tight || request.Tight);
             var pieces = plan.Pieces;
             var joints = plan.Joints;
-            int Mark(string text) { if (broken.Count < 40) broken.Add(text); return 0; }
+            // One refusal is enough to drop a design, so the checks stop there: the rest of a failing design's work is wasted.
+            // Tuning "stopfirstrule" = 0 keeps every check running, for a diagnostic run that counts each rule's hits.
+            bool stopFirst = Tuning.Get("stopfirstrule", 1f) >= 0.5f;
+            bool stop = false;
+
+            int ignore = (int)Tuning.Get("ignorerules", 0f);
+            // A rule the player has told us to ignore (anarchy) must not stop the scan either: stopping on it would skip
+            // every check after it, so a design that breaks a rule they did NOT ignore would be let through unchecked.
+            bool Ignorable(string text) => ignore != 0 && ((ignore & 16) != 0
+                || ((ignore & 1) != 0 && text.Contains("pillar"))
+                || ((ignore & 2) != 0 && (text.Contains("apart in height") || text.Contains("run side by side") || text.Contains("height gap")))
+                || ((ignore & 4) != 0 && (text.Contains("split") || text.Contains("leave a node") || text.Contains("leaves a node")))
+                || ((ignore & 8) != 0 && text.Contains("lane balance"))
+                || ((ignore & 32) != 0 && text.Contains("climbs"))
+                || ((ignore & 64) != 0 && (text.Contains("curves at") || text.Contains("radius")))
+                || ((ignore & 128) != 0 && text.Contains("piece at"))
+                || ((ignore & 256) != 0 && text.Contains("ramp noses")));
+            int Mark(string text) { if (broken.Count < 40) broken.Add(text); if (stopFirst && !Ignorable(text)) stop = true; return 0; }
+
+            // A design a player builds with anarchy may break rules the road tool only refuses or reshapes anyway: those
+            // lines are dropped before the list is returned, whichever way the checks left it.
+            List<string> Finish()
+            {
+                var dropped = new List<string>();
+                foreach (string text in broken) if (Ignorable(text)) dropped.Add(text);
+                foreach (string text in dropped) broken.Remove(text);
+                return broken;
+            }
             void Blame(int piece) { if (culprits != null && piece >= 0) culprits.Add(pieces[piece].Strand); }
             void BlameJoint(int joint) { if (culprits != null) for (int i = 0; i < pieces.Count; i++) if (pieces[i].StartJoint == joint || pieces[i].EndJoint == joint) culprits.Add(pieces[i].Strand); }
             string At(float3 p) => string.Format(CultureInfo.InvariantCulture, "({0:0}, {1:0})", p.x, p.z);
@@ -81,8 +108,8 @@ namespace InterchangeArchitect.Core.Design
                 boxes[i] = (min - pad, max + pad);
             }
             // The game only exempts edges that share a node; one road's own pieces run end to end and never overlap.
-            for (int i = 0; i < pieces.Count; i++)
-                for (int j = 0; j < pieces.Count; j++)
+            for (int i = 0; i < pieces.Count && !stop; i++)
+                for (int j = 0; j < pieces.Count && !stop; j++)
                 {
                     var a = pieces[i];
                     var b = pieces[j];
@@ -94,7 +121,7 @@ namespace InterchangeArchitect.Core.Design
                         // Highway pieces leaving one joint side by side: the game splits a raised one where it nears the ground,
                         // and the part beyond is judged as crossing the other (docs/PLANNER-REQUESTS 11, 12). Within the join band,
                         // or a full gap. (Streets meeting at a junction weren't seen refused this way.)
-                        if (i < j && a.Class == LegClass.Highway && b.Class == LegClass.Highway && Overlap(samples[i], a, samples[j], b, boxes[j], out float3 at, out float apart, out _, Standards.JoinBand))
+                        if (i < j && a.Class == LegClass.Highway && b.Class == LegClass.Highway && Overlap(samples[i], a, samples[j], b, boxes[j], out float3 at, out float apart, out _, Standards.SharedJointBand))
                         {
                             Blame(i);
                             Blame(j);
@@ -119,7 +146,7 @@ namespace InterchangeArchitect.Core.Design
                 }
 
             // Pillars: an elevated node never stands on a road below (GAME-FACTS 5).
-            for (int jointIndex = 0; jointIndex < joints.Count; jointIndex++)
+            for (int jointIndex = 0; jointIndex < joints.Count && !stop; jointIndex++)
             {
                 var joint = joints[jointIndex];
                 if (joint.Elevation <= 0.75f) continue;
@@ -275,9 +302,10 @@ namespace InterchangeArchitect.Core.Design
                 if (!reached.TryGetValue(from, out var seen)) reached[from] = seen = Reach(next, from);
                 if (!seen[to] || to == from) Mark("no way through from road end " + movement.From + " to road end " + movement.To);
             }
+            if (stop) return Finish();
             // What the game itself would refuse (measured in game, GameRules): such a design is dropped before it is shown.
             foreach (var refusal in GameRules.Check(request, plan)) { Blame(refusal.Piece); Blame(refusal.Other); Mark(refusal.ToString()); }
-            return broken;
+            return Finish();
         }
 
         public static float Width(PlannedPiece piece) => piece.Width + (piece.Elevated ? 1f : 0f);

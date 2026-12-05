@@ -20,8 +20,8 @@ export function useToolState() {
     return useMemo(() => readState(raw), [raw]);
 }
 
-export type Action = "toggleTool" | "close" | "clearArea" | "undo" | "build" | "removeLast" | "nextDesign" | "growArea";
-export type TextTrigger = "openLink" | "setPriority" | "pickDesign" | "editDesign" | "saveDesign" | "deleteDesign";
+export type Action = "toggleTool" | "close" | "clearArea" | "undo" | "build" | "removeLast" | "nextDesign" | "growArea" | "reloadTuning" | "exportDiagnostics";
+export type TextTrigger = "openLink" | "setLanguage" | "setPriority" | "pickDesign" | "editDesign" | "saveDesign" | "deleteDesign";
 export type ToggleTrigger = "setPanelCollapsed" | "setShapeGround" | "setPicking";
 export type NumberTrigger = "setSize" | "stepLaneEnd";
 export type PlaceTrigger = "setPanelPlace" | "setWayLanes";
@@ -42,4 +42,12 @@ export function act(name: Action | TextTrigger | ToggleTrigger | NumberTrigger |
 export function playSound(sound: "hover-item" | "select-item" | "toggle-on" | "toggle-off"): void {
     try { trigger("audio", "playSound", sound, 1); }
     catch { /* no audio binding */ }
+}
+
+/** The planner numbers the panel's Tuning block sets: the mod clamps each one before the plan is made again. */
+export type TuningKey = "split" | "departure" | "band" | "grade" | "ignore";
+
+export function actTuning(key: TuningKey, value: number): void {
+    try { trigger(GROUP, "setTuning", key, value); }
+    catch (error) { console.error(`[InterchangeArchitect] Trigger setTuning(${key}) failed`, error); }
 }

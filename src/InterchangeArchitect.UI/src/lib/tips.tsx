@@ -6,6 +6,7 @@
 import React from "react";
 import * as ui from "cs2/ui";
 import styles from "../Panel.module.css";
+import { zh } from "./zh";
 
 /** What each row does, shown when the pointer rests on it. Keyed by the row's label. */
 export const TIPS: Record<string, string> = {
@@ -43,10 +44,10 @@ export const HELP: Record<string, string> = {
 };
 /** The row's description from TIPS, or `text` when it depends on the state. */
 export function Tip({ label, text: shown, children }: { label?: string; text?: string; children: React.ReactElement }) {
-    const text = shown || (label ? TIPS[label] : undefined);
+    const text = zh(shown || (label ? TIPS[label] : undefined) || "");
     if (!text || !ui.Tooltip) return children;
     return <ui.Tooltip direction="right" delayTime={400} hideOnInteraction tooltip={<div className={styles.tip}>
-        <strong>{label}</strong>
+        <strong>{zh(label || "")}</strong>
         <div>{text}</div>
     </div>}>{children}</ui.Tooltip>;
 }
@@ -54,8 +55,8 @@ export function Tip({ label, text: shown, children }: { label?: string; text?: s
 export function ToolbarTip({ children }: { children: React.ReactElement }) {
     if (!ui.Tooltip) return children;
     return <ui.Tooltip direction="up" delayTime={250} tooltip={<div className={styles.tip}>
-        <strong>Interchange Architect</strong>
-        <div>Click the roads to join, or draw an area over their open ends. The tool designs the interchange and shows it before building.</div>
+        <strong>{zh("Interchange Architect")}</strong>
+        <div>{zh("Click the roads to join, or draw an area over their open ends. The tool designs the interchange and shows it before building.")}</div>
         <div className={styles.hotkey}>Ctrl+Shift+J</div>
     </div>}>{children}</ui.Tooltip>;
 }

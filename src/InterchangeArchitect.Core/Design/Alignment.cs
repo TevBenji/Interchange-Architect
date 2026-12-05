@@ -158,6 +158,31 @@ namespace InterchangeArchitect.Core.Design
         }
 
         /// <summary>
+        /// The plan-view box the path covers, exactly: its ends and each arc's cardinal points it sweeps through (a trimmed
+        /// curve reaches no further). For turning a whole candidate down before it is sampled.
+        /// </summary>
+        public (float2 Min, float2 Max) Bounds()
+        {
+            float2 min = new float2(float.MaxValue, float.MaxValue), max = new float2(float.MinValue, float.MinValue);
+            void Grow(float2 point) { min = math.min(min, point); max = math.max(max, point); }
+            if (Segments.Count == 0) { Grow(start); return (min, max); }
+            foreach (var segment in Segments)
+            {
+                Grow(segment.Start);
+                Grow(segment.End);
+                if (math.abs(segment.Curvature) < 1e-7f) continue;
+                float from = segment.StartAngle, to = segment.StartAngle + segment.Curvature * segment.Length;
+                float low = math.min(from, to), high = math.max(from, to);
+                for (int k = -2; k <= 4; k++)
+                {
+                    float cardinal = k * math.PI * 0.5f;
+                    if (cardinal > low && cardinal < high) Grow(segment.PointAt((cardinal - segment.StartAngle) / segment.Curvature));
+                }
+            }
+            return (min, max);
+        }
+
+        /// <summary>
         /// The shortest circle–straight–circle path from one pose to another, the circles of signed radius (positive turns
         /// left), or null when the circles leave no straight between them. One formula serves all four kinds (LSL, RSR, LSR,
         /// RSL): the straight's heading α satisfies (c1 − c0)·left(α) = ρ1 − ρ0.

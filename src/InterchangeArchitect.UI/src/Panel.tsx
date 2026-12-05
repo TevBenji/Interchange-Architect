@@ -3,14 +3,16 @@
 // colours and font, and pill buttons. Plain elements rather than cs2/ui components, so nothing depends on the vanilla themes;
 // the size slider is the game's own Slider when the registry has it (as in Stepped Streets' panel).
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { act, playSound, useToolState } from "./lib/bindings";
+import { act, actTuning, playSound, useToolState } from "./lib/bindings";
 import { ErrorBoundary } from "./lib/errorBoundary";
 import {
     designLine, hectares, hintLine, laneStrips, PanelPlace, panelPlace, placeFromDrag, placeOnScreen, priorityInfo, sizeLine, statusLine,
-    stepPriority, ToolState,
+    stepPriority, ToolState, Tuning,
 } from "./lib/state";
 import { HELP, Tip } from "./lib/tips";
 import { vanilla } from "./lib/vanilla";
+import { zh } from "./lib/zh";
+import { getLang, setLang, subscribeLang } from "./lib/lang";
 import { DesignChanges, DesignPicker } from "./components/DesignPicker";
 import { changesShown } from "./lib/picker";
 import icon from "./assets/interchange-architect.svg";
@@ -59,11 +61,11 @@ function Section({ title, help, children }: React.PropsWithChildren<{ title: str
     const [open, setOpen] = useState(false);
     return <div className={styles.section}>
         <div className={styles.sectionHead}>
-            <div className={styles.sectionTitle}>{title}</div>
+            <div className={styles.sectionTitle}>{zh(title)}</div>
             <div className={styles.sectionRule} />
             <Button className={classes(styles.help, open && styles.helpOpen)} label={`Help: ${title}`} onSelect={() => setOpen(!open)}>?</Button>
         </div>
-        {open ? <div className={styles.helpText}>{HELP[help]}</div> : null}
+        {open ? <div className={styles.helpText}>{zh(HELP[help] ?? "")}</div> : null}
         {children}
     </div>;
 }
@@ -73,7 +75,7 @@ function Row({ label, help, children }: React.PropsWithChildren<{ label: string;
     const [open, setOpen] = useState(false);
     return <>
         <Tip label={label}><div className={styles.row}>
-            <div className={styles.label}>{label}</div>
+            <div className={styles.label}>{zh(label)}</div>
             <div className={styles.editor}>{children}</div>
             {help ? <Button className={classes(styles.help, open && styles.helpOpen)} label={`Help: ${label}`} onSelect={() => setOpen(!open)}>?</Button> : null}
         </div></Tip>
@@ -156,6 +158,64 @@ function ToggleRow({ label, help, value, disabled, onChange }: {
     </Row>;
 }
 
+/** One planner number: the value in the middle, a step either side. A release plans again; the mod clamps and saves it. */
+function TuningStepper({ label, current, step, min, max, digits, suffix, disabled, onChange }: {
+    label: string; current: number; step: number; min: number; max: number; digits: number; suffix: string; disabled: boolean;
+    onChange: (next: number) => void;
+}) {
+    const snap = (raw: number) => Number(Math.max(min, Math.min(max, raw)).toFixed(digits));
+    return <Row label={label}>
+        <Button className={styles.stepButton} label={`Less ${label}`} disabled={disabled || current <= min} onSelect={() => onChange(snap(current - step))}>
+            <img className={classes(styles.stepIcon, styles.chevronLeft)} src={chevronIcon} />
+        </Button>
+        <div className={styles.stepValue}>{`${current}${suffix}`}</div>
+        <Button className={styles.stepButton} label={`More ${label}`} disabled={disabled || current >= max} onSelect={() => onChange(snap(current + step))}>
+            <img className={classes(styles.stepIcon, styles.chevronRight)} src={chevronIcon} />
+        </Button>
+    </Row>;
+}
+
+/** The rules a build may pass, as bits of the planner's ignore mask (see the mod's tuning file for the rest). */
+const TUNING_FLAGS: readonly { bit: number; label: string }[] = [
+    { bit: 1, label: "Pillars on roads" },
+    { bit: 2, label: "Height gaps" },
+    { bit: 4, label: "Splits" },
+    { bit: 256, label: "Ramp noses" },
+];
+
+/** The planner's own numbers, folded shut until asked for: four steppers and the rules an anarchy build may pass. */
+function TuningSection({ value, disabled }: { value: Tuning; disabled: boolean }) {
+    const [open, setOpen] = useState(false);
+    const has = (bit: number) => (value.ignore & bit) !== 0;
+    const setBit = (bit: number, on: boolean) => actTuning("ignore", on ? value.ignore | bit : value.ignore & ~bit);
+    return <div className={styles.section}>
+        <Button className={styles.sectionHead} label={open ? "Fold tuning" : "Unfold tuning"} onSelect={() => setOpen(!open)}>
+            <div className={styles.sectionTitle}>{zh("Tuning")}</div>
+            <div className={styles.sectionRule} />
+            <img className={classes(styles.stepIcon, open && styles.chevronOpen)} src={chevronIcon} />
+        </Button>
+        {open ? <>
+            <div className={styles.actions}>
+                <Button className={classes(styles.pill, styles.wide)} label="Reload tuning file" disabled={disabled} onSelect={() => act("reloadTuning")}>
+                    <div>{zh("Reload tuning file")}</div>
+                </Button>
+                <Button className={styles.pill} label="Export diagnostics" disabled={disabled} onSelect={() => act("exportDiagnostics")}>
+                    <div>{zh("Export diagnostics")}</div>
+                </Button>
+            </div>
+            <TuningStepper label="Split angle" current={value.split} step={1} min={8} max={30} digits={0} suffix="°" disabled={disabled}
+                onChange={next => actTuning("split", next)} />
+            <TuningStepper label="Ramp leave angle" current={value.departure} step={1} min={8} max={30} digits={0} suffix="°" disabled={disabled}
+                onChange={next => actTuning("departure", next)} />
+            <TuningStepper label="Shared joint band" current={value.band} step={0.5} min={3.5} max={8} digits={1} suffix=" m" disabled={disabled}
+                onChange={next => actTuning("band", next)} />
+            <TuningStepper label="Grade boost" current={value.grade} step={0.1} min={1} max={1.8} digits={1} suffix="×" disabled={disabled}
+                onChange={next => actTuning("grade", next)} />
+            {TUNING_FLAGS.map(entry => <ToggleRow key={entry.bit} label={entry.label} value={has(entry.bit)} disabled={disabled}
+                onChange={on => setBit(entry.bit, on)} />)}
+        </> : null}
+    </div>;
+}
 /** Lanes by hand: one road end at a time, its lanes as strips coloured by the way that takes them, and a stepper per way. */
 function LanesSection({ state, disabled }: { state: ToolState; disabled: boolean }) {
     const strips = laneStrips(state.laneEndLanes, state.laneWays);
@@ -248,6 +308,13 @@ function usePanelPlace(saved: PanelPlace | null, closed: boolean) {
 function InterchangePanel() {
     const state = useToolState();
     const place = usePanelPlace(panelPlace(state.settings), state.stage === "Closed");
+    // 语言：跟着存档里的选择，按钮切换时让整块面板重渲染一次。
+    const [, bumpLanguage] = useState(0);
+    useEffect(() => subscribeLang(() => bumpLanguage(count => count + 1)), []);
+    useEffect(() => {
+        const wanted = state.settings.language === "en" ? "en" : "zh";
+        if (wanted !== getLang()) setLang(wanted);
+    }, [state.settings.language]);
     if (state.stage === "Closed") return null;
     const collapsed = state.settings.panelCollapsed;
     const links = LINKS.filter(link => link.key !== "discord" || state.discord);
@@ -268,6 +335,13 @@ function InterchangePanel() {
                     <img className={styles.headerIcon} src={icon} />
                     <div className={styles.title}>Interchange Architect</div>
                     <div className={styles.headerButtons} onMouseDown={stopEvent} onDoubleClick={stopEvent}>
+                        <Button className={styles.lang} label="Switch language" onSelect={() => {
+                            const next = getLang() === "zh" ? "en" : "zh";
+                            setLang(next);
+                            act("setLanguage", next);
+                        }}>
+                            <div className={styles.langText}>{getLang() === "zh" ? "EN" : "中"}</div>
+                        </Button>
                         <Button className={styles.close} label={collapsed ? "Expand" : "Collapse"} onSelect={() => act("setPanelCollapsed", !collapsed)}>
                             <img className={classes(styles.closeIcon, !collapsed && styles.chevronOpen)} src={chevronIcon} />
                         </Button>
@@ -349,11 +423,13 @@ function InterchangePanel() {
                                 onChange={value => act("setShapeGround", value)} />
                         </Section> : null}
 
+                        {state.areaClosed ? <TuningSection value={state.settings.tuning} disabled={building} /> : null}
+
                         {state.areaClosed || state.canRemove ? <Section title="Build" help="build">
                             {state.areaClosed ? <Tip label="Build"><div className={styles.actions}>
                                 <Button className={styles.primary} disabled={!state.canBuild || building}
                                     onSelect={() => act("build")}>
-                                    <div>Build</div>
+                                    <div>{zh("Build")}</div>
                                     {state.canBuild && !building ? <img className={styles.pillIcon} src={circleGoIcon} /> : null}
                                 </Button>
                             </div></Tip> : null}
