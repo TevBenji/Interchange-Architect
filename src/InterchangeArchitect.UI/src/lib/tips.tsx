@@ -6,6 +6,7 @@
 import React from "react";
 import * as ui from "cs2/ui";
 import styles from "../Panel.module.css";
+import { useT, useTid } from "./t";
 
 /** What each row does, shown when the pointer rests on it. Keyed by the row's label. */
 export const TIPS: Record<string, string> = {
@@ -29,6 +30,7 @@ export const TIPS: Record<string, string> = {
     "Anarchy": "Builds the closest design even where it breaks the rules or the game objects, then tells you which spots to fix by hand.",
     "Report a bug": "Opens a new issue on GitHub. Add a screenshot and your InterchangeArchitect.log.",
     "Discord": "Questions, ideas and news.",
+    "Road end": "The end of a road at the edge of the area: its lanes, left to right as drivers see them.",
 };
 
 /** The longer help under each section's and setting's (?) button. */
@@ -44,20 +46,54 @@ export const HELP: Record<string, string> = {
     build: "Build makes the whole interchange in one go and checks it afterwards: every way through, and the clearance at each crossing. Remove last interchange takes all of it away again, leaves your own roads as they were with their ends open, and puts the ground back.",
 };
 /** The row's description from TIPS, or `text` when it depends on the state. */
-export function Tip({ label, text: shown, children }: { label?: string; text?: string; children: React.ReactElement }) {
-    const text = shown || (label ? TIPS[label] : undefined);
+const TIP_IDS: Record<string, string> = {
+    "Open road ends": "IA.Tip.Open.road.ends",
+    "Area": "IA.Tip.Area",
+    "Clear area": "IA.Tip.Clear.area",
+    "Clear roads": "IA.Tip.Clear.roads",
+    "Draw an area instead": "IA.Tip.Draw.an.area.instead",
+    "Pick roads instead": "IA.Tip.Pick.roads.instead",
+    "Make it bigger": "IA.Tip.Make.it.bigger",
+    "Ramps": "IA.Tip.Ramps",
+    "Bridges": "IA.Tip.Bridges",
+    "Levels": "IA.Tip.Levels",
+    "Design": "IA.Tip.Design",
+    "Next design": "IA.Tip.Next.design",
+    "Build": "IA.Tip.Build",
+    "Anarchy": "IA.Tip.Anarchy",
+    "Remove last interchange": "IA.Tip.Remove.last.interchange",
+    "Priority": "IA.Tip.Priority",
+    "Size": "IA.Tip.Size",
+    "Shape the ground": "IA.Tip.Shape.the.ground",
+    "Design type": "IA.Tip.Design.type",
+    "Change this design": "IA.Tip.Change.this.design",
+    "Save design": "IA.Tip.Save.design",
+    "Auto": "IA.Tip.Auto",
+    "Road end": "IA.Tip.Road.end",
+    "Report a bug": "IA.Tip.Report.a.bug",
+    "Discord": "IA.Tip.Discord",
+};
+
+export function Tip({ label, tip, text: shown, children }: { label?: string; tip?: string; text?: string; children: React.ReactElement }) {
+    const t = useT();
+    const tid = useTid();
+    const key = tip ?? label ?? "";
+    const fallback = (key ? TIPS[key] : "") || "";
+    const tipId = TIP_IDS[key];
+    const text = shown || (tipId ? tid(tipId, fallback) : fallback);
     if (!text || !ui.Tooltip) return children;
     return <ui.Tooltip direction="right" delayTime={400} hideOnInteraction tooltip={<div className={styles.tip}>
-        <strong>{label}</strong>
+        <strong>{t(label || "")}</strong>
         <div>{text}</div>
     </div>}>{children}</ui.Tooltip>;
 }
 
 export function ToolbarTip({ children }: { children: React.ReactElement }) {
+    const t = useT();
     if (!ui.Tooltip) return children;
     return <ui.Tooltip direction="up" delayTime={250} tooltip={<div className={styles.tip}>
-        <strong>Interchange Architect</strong>
-        <div>Click the roads to join, or draw an area over their open ends. The tool designs the interchange and shows it before building.</div>
+        <strong>{t("IA.Interchange.Architect")}</strong>
+        <div>{t("IA.Click.the.roads.to.join.or.draw.an.area")}</div>
         <div className={styles.hotkey}>Ctrl+Shift+J</div>
     </div>}>{children}</ui.Tooltip>;
 }

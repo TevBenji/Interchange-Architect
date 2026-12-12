@@ -6,16 +6,16 @@ export type Priority = "Balanced" | "TrafficFlow" | "Looks" | "Compact" | "Cheap
 
 /** Every priority in the order the stepper walks them, with its name and what it favours. */
 export const PRIORITIES: readonly { id: Priority; label: string; meaning: string }[] = [
-    { id: "Balanced", label: "Balanced", meaning: "A bit of everything." },
-    { id: "TrafficFlow", label: "Traffic flow", meaning: "Fast ramps, flyovers over loops, no weaving, long merges." },
-    { id: "Looks", label: "Looks", meaning: "Symmetry, smooth curves, real-world proportions." },
-    { id: "Compact", label: "Compact", meaning: "The smallest footprint that passes the rules." },
-    { id: "Cheapest", label: "Cheapest", meaning: "Fewest and shortest bridges, least earthwork." },
-    { id: "LowProfile", label: "Low profile", meaning: "Fewest levels, lowest heights." },
-    { id: "Quiet", label: "Quiet", meaning: "Ramps low and away from homes." },
-    { id: "FitsTheLand", label: "Fits the land", meaning: "Least reshaping, follows the hill." },
-    { id: "RoomToGrow", label: "Room to grow", meaning: "Space to widen roads later." },
-    { id: "Safety", label: "Safety", meaning: "Gentle loops, long merges, no tight curves at speed." },
+    { id: "Balanced", label: "IA.Balanced", meaning: "IA.A.bit.of.everything" },
+    { id: "TrafficFlow", label: "IA.Traffic.flow", meaning: "IA.Fast.ramps.flyovers.over.loops.no.weavin" },
+    { id: "Looks", label: "IA.Looks", meaning: "IA.Symmetry.smooth.curves.a.real.interchang" },
+    { id: "Compact", label: "IA.Compact", meaning: "IA.The.smallest.footprint.that.passes.every" },
+    { id: "Cheapest", label: "IA.Cheapest", meaning: "IA.The.least.bridge.deck.and.ground.moved" },
+    { id: "LowProfile", label: "IA.Low.profile", meaning: "IA.The.fewest.levels.and.the.lowest.decks" },
+    { id: "Quiet", label: "IA.Quiet", meaning: "IA.Ramps.low.and.away.from.homes" },
+    { id: "FitsTheLand", label: "IA.Fits.the.land", meaning: "IA.Least.reshaping.follows.the.hill" },
+    { id: "RoomToGrow", label: "IA.Room.to.grow", meaning: "IA.Space.to.widen.roads.later" },
+    { id: "Safety", label: "IA.Safety", meaning: "IA.Gentle.loops.long.merges.no.tight.curves" },
 ];
 
 export interface Settings {
@@ -224,25 +224,25 @@ export function readState(raw: unknown): ToolState {
 export function statusLine(state: ToolState): string {
     switch (state.stage) {
         case "Drawing":
-            if (state.picking) return state.picked === 0 ? "Click the roads to join" : state.summary || "Roads picked";
-            if (state.areaClosed) return state.summary || "Area drawn";
-            return state.corners === 0 ? "Draw the area" : "Click the first corner to close the area";
-        case "Planning": return "Designing the interchange...";
-        case "Planned": return state.summary || "Ready to build";
-        case "Building": return state.summary || "Building...";
-        case "Built": return state.summary || "Built";
-        case "Failed": return state.summary || "Something went wrong";
+            if (state.picking) return state.picked === 0 ? "IA.Click.the.roads.to.join" : state.summary || "IA.Roads.picked";
+            if (state.areaClosed) return state.summary || "IA.Area.drawn";
+            return state.corners === 0 ? "IA.Draw.the.area" : "IA.Click.the.first.corner.to.close.the.area";
+        case "Planning": return "IA.Designing.the.interchange";
+        case "Planned": return state.summary || "IA.Ready.to.build";
+        case "Building": return state.summary || "IA.Building";
+        case "Built": return state.summary || "IA.Built";
+        case "Failed": return state.summary || "IA.Something.went.wrong";
         default: return "";
     }
 }
 
 /** The small print under the status: what the mouse and keys do right now. */
 export function hintLine(state: ToolState): string {
-    if (state.stage === "Building") return "Wait until the build is done";
-    if (state.picking) return "Click a road to add it or leave it out · Click near the gap for every end there · Esc to clear";
-    if (state.corners === 0) return "Click to place corners · Esc to close";
-    if (!state.areaClosed) return "Click to add a corner · Right-click to remove one · Esc to clear";
-    return "Drag a corner or an edge to reshape · Ctrl+Z to undo · Esc to clear";
+    if (state.stage === "Building") return "IA.Wait.until.the.build.is.done";
+    if (state.picking) return "IA.Click.a.road.to.add.it.or.leave.it.out.C";
+    if (state.corners === 0) return "IA.Click.to.place.corners.Esc.to.close";
+    if (!state.areaClosed) return "IA.Click.to.add.a.corner.Right.click.to.rem";
+    return "IA.Drag.a.corner.or.an.edge.to.reshape.Ctrl";
 }
 
 /**
@@ -280,10 +280,10 @@ export function stepPriority(priority: string, step: number): Priority {
 
 /** What the size slider says for a value: its end's name at the ends, a lean in between. */
 export function sizeLine(size: number): string {
-    if (size <= 0.05) return "Compact";
-    if (size >= 0.95) return "Realistic";
-    if (Math.abs(size - 0.5) < 0.05) return "Middle";
-    return size < 0.5 ? "Nearer compact" : "Nearer realistic";
+    if (size <= 0.05) return "IA.Compact";
+    if (size >= 0.95) return "IA.Realistic";
+    if (Math.abs(size - 0.5) < 0.05) return "IA.Middle";
+    return size < 0.5 ? "IA.Nearer.compact" : "IA.Nearer.realistic";
 }
 
 /** The saved place, or null for the usual one. */

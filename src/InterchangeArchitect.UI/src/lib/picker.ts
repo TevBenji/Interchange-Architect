@@ -7,8 +7,8 @@ export const optionId = (option: DesignOption) => (option.saved ? "saved:" : "fa
 
 /** What the picker's button says for the pick. */
 export function pickLabel(picker: PickerState): string {
-    if (picker.pick === "") return "Auto: best for this site";
-    if (picker.pick === "edit") return "Changed design";
+    if (picker.pick === "") return "IA.Picker.Auto";
+    if (picker.pick === "edit") return "IA.Picker.Changed";
     const colon = picker.pick.indexOf(":");
     return colon >= 0 ? picker.pick.slice(colon + 1) : picker.pick;
 }
@@ -16,10 +16,10 @@ export function pickLabel(picker: PickerState): string {
 export type Band = "fits" | "custom" | "short" | "other";
 
 const BANDS: { band: Band; title: string }[] = [
-    { band: "fits", title: "Fits here" },
-    { band: "custom", title: "Custom" },
-    { band: "short", title: "Doesn't fit here" },
-    { band: "other", title: "For other sites" },
+    { band: "fits", title: "IA.Picker.Fits" },
+    { band: "custom", title: "IA.Picker.Custom" },
+    { band: "short", title: "IA.Picker.DoesntFit" },
+    { band: "other", title: "IA.Picker.OtherSites" },
 ];
 
 export function bandOf(option: DesignOption): Band {
@@ -33,7 +33,7 @@ export const canPick = (option: DesignOption) => option.applies;
 
 /** The small line under an entry: why it doesn't fit, or that it fits only squeezed. */
 export function noteOf(option: DesignOption): string {
-    if (option.fits) return option.squeezed ? "Fits only squeezed: it would look cramped" : "";
+    if (option.fits) return option.squeezed ? "IA.Picker.FitsSqueezed" : "";
     return option.reason;
 }
 
@@ -41,7 +41,7 @@ export function noteOf(option: DesignOption): string {
 export function tipOf(option: DesignOption): string {
     if (!option.applies) return option.reason;
     if (!option.fits) return `${option.reason}. Pick it to try anyway: the planner then also tries rebuilding the roads' last stretches and the tightest ramps the rules allow.`;
-    if (option.squeezed) return `${noteOf(option)}. Draw a bigger area for a roomier one.`;
+    if (option.squeezed) return "Fits only squeezed: it would look cramped. Draw a bigger area for a roomier one.";
     return option.saved ? "Your saved design. It fits itself to this site." : `Plans a ${option.name.toLowerCase()} here.`;
 }
 
@@ -78,7 +78,6 @@ export function levelChoices(most: number): number[] {
     return choices;
 }
 
-export const levelsLabel = (levels: number) => levels <= 0 ? "Any" : `Up to ${levels}`;
 
 /** One step along a list of choices, wrapping round; the first when the current one isn't listed. */
 export function step<T>(choices: readonly T[], current: T, by: number): T {

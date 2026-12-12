@@ -81,8 +81,9 @@ namespace InterchangeArchitect.Tool
             bool left = PlannedSnapshot.LeftHandTraffic;
             return plan.Movements.Where(movement => movement.From == index && math.abs(movement.TurnDegrees) < 150f)
                 .OrderBy(movement => left ? movement.TurnDegrees : -movement.TurnDegrees)
-                .Select(movement => (ends[movement.To], (movement.TurnDegrees > 20f ? "Left" : movement.TurnDegrees < -20f ? "Right" : "Straight on")
-                    + " to the " + SiteWords.Compass(ends[movement.To].Position.xz - ends[movement.To].Direction.xz * 50f, middle)))
+                .Select(movement => (ends[movement.To], Localization.Text("IA.Msg.Way",
+                    Localization.Text(movement.TurnDegrees > 20f ? "IA.Way.Left" : movement.TurnDegrees < -20f ? "IA.Way.Right" : "IA.Way.Straight"),
+                    Localization.Text("IA.Dir." + SiteWords.Compass(ends[movement.To].Position.xz - ends[movement.To].Direction.xz * 50f, middle)))))
                 .ToList();
         }
 
@@ -103,7 +104,7 @@ namespace InterchangeArchitect.Tool
             if (from == null) { State.LaneEnd = ""; State.LaneEndLanes = 0; State.LaneWays = new string[0]; State.WayLanes = new int[0]; Touch(); return; }
             var ways = Ways(from);
             // Back along its road from where it ends: a junction's roads all end at its middle.
-            State.LaneEnd = "From the " + SiteWords.Compass(from.Position.xz - from.Direction.xz * 50f, Middle(PlannedSnapshot.Ends));
+            State.LaneEnd = Localization.Text("IA.Lane.From", Localization.Text("IA.Dir." + SiteWords.Compass(from.Position.xz - from.Direction.xz * 50f, Middle(PlannedSnapshot.Ends))));
             State.LaneEndLanes = from.LanesIn;
             State.LaneWays = ways.Select(way => way.Words).ToArray();
             State.WayLanes = ways.Select(way => laneChoices.Where(choice => choice.From.Is(from) && choice.To.Is(way.To)).Select(choice => choice.Lanes).FirstOrDefault()).ToArray();

@@ -28,7 +28,7 @@ const names = groups => groups.map(group => group.options.map(entry => entry.nam
 test("the list comes in bands: what fits (roomy first), saved designs, what doesn't fit, other kinds of site", async () => {
     const { bands } = await pickerModule();
     const shown = bands(OPTIONS, "");
-    assert.deepEqual(shown.map(group => group.title), ["Fits here", "Custom", "Doesn't fit here", "For other sites"]);
+    assert.deepEqual(shown.map(group => group.title), ["IA.Picker.Fits", "IA.Picker.Custom", "IA.Picker.DoesntFit", "IA.Picker.OtherSites"]);
     assert.deepEqual(names(shown), [["Cloverleaf", "Pretzel", "Turbine"], ["Mine", "Old T"], ["Stack"], ["Trumpet A", "Single-point"]]);
 });
 
@@ -36,7 +36,7 @@ test("search finds names, other words and groups, and empty bands go", async () 
     const { bands, autoMatches } = await pickerModule();
     assert.deepEqual(names(bands(OPTIONS, "spui")), [["Single-point"]]);
     assert.deepEqual(names(bands(OPTIONS, "  CLOVER ")), [["Cloverleaf"]]);
-    assert.deepEqual(bands(OPTIONS, "custom").map(group => group.title), ["Custom"]);
+    assert.deepEqual(bands(OPTIONS, "custom").map(group => group.title), ["IA.Picker.Custom"]);
     assert.deepEqual(bands(OPTIONS, "zzz"), []);
     assert.equal(autoMatches(""), true);
     assert.equal(autoMatches("Aut"), true);
@@ -50,12 +50,12 @@ test("entries: ids, which can be picked, and the note under each", async () => {
     assert.equal(canPick(OPTIONS[2]), true);
     assert.equal(canPick(OPTIONS[4]), false);
     assert.equal(noteOf(OPTIONS[0]), "");
-    assert.equal(noteOf(OPTIONS[1]), "Fits only squeezed: it would look cramped");
+    assert.equal(noteOf(OPTIONS[1]), "IA.Picker.FitsSqueezed");
     assert.equal(noteOf(OPTIONS[2]), "Here its ramps come out as a turbine instead");
-    assert.equal(pickLabel({ pick: "" }), "Auto: best for this site");
+    assert.equal(pickLabel({ pick: "" }), "IA.Picker.Auto");
     assert.equal(pickLabel({ pick: "family:Parclo A2" }), "Parclo A2");
     assert.equal(pickLabel({ pick: "saved:My: odd name" }), "My: odd name");
-    assert.equal(pickLabel({ pick: "edit" }), "Changed design");
+    assert.equal(pickLabel({ pick: "edit" }), "IA.Picker.Changed");
 });
 
 test("an entry's hover text says why, and that a pick that doesn't fit is still tried", async () => {
@@ -77,7 +77,7 @@ test("the editor stays after a change that leaves no design, so it can be change
 });
 
 test("the editor steps round its choices and says each change as the tool takes it", async () => {
-    const { step, levelChoices, levelsLabel, turnChange, collectorsChange, levelsChange } = await pickerModule();
+    const { step, levelChoices, turnChange, collectorsChange, levelsChange } = await pickerModule();
     const forms = ["Loop", "Flyover", "Sweep"];
     assert.equal(step(forms, "Loop", 1), "Flyover");
     assert.equal(step(forms, "Loop", -1), "Sweep");
@@ -86,8 +86,6 @@ test("the editor steps round its choices and says each change as the tool takes 
     assert.equal(step([], "Loop", 1), "Loop");
     assert.deepEqual(levelChoices(5), [0, 2, 3, 4, 5]);
     assert.equal(step(levelChoices(5), 0, -1), 5);
-    assert.equal(levelsLabel(0), "Any");
-    assert.equal(levelsLabel(3), "Up to 3");
     assert.equal(turnChange(2, "Sweep"), "turn 2 Sweep");
     assert.equal(collectorsChange(true), "collectors on");
     assert.equal(levelsChange(4), "levels 4");

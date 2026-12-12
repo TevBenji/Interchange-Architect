@@ -18,6 +18,7 @@ namespace InterchangeArchitect
 
         public void OnLoad(UpdateSystem updateSystem)
         {
+            Register("localization", () => Localization.Install(Game.SceneFlow.GameManager.instance?.localizationManager));
             Logger.Info($"Interchange Architect {typeof(Mod).Assembly.GetName().Version} loading");
             Register("settings", () =>
             {
@@ -26,7 +27,21 @@ namespace InterchangeArchitect
                 Settings.RegisterInOptionsUI();
                 // Before any GetAction: the actions come from the binding properties.
                 Settings.RegisterKeyBindings();
-                GameManager.instance.localizationManager.AddSource("en-US", Settings.Labels());
+                // The Options page labels are localization entries too: one set per supported locale, guarded like the words.
+                var localization = GameManager.instance.localizationManager;
+                if (localization != null)
+                {
+                    string[] locales = null;
+                    try { locales = localization.GetSupportedLocales(); }
+                    catch (System.Exception error) { Logger.Warn("Interchange Architect: cannot list game locales: " + error.Message); }
+                    var added = new System.Collections.Generic.HashSet<string>(System.StringComparer.OrdinalIgnoreCase);
+                    foreach (string locale in locales ?? new string[0])
+                    {
+                        if (string.IsNullOrEmpty(locale) || !added.Add(locale)) continue;
+                        try { localization.AddSource(locale, Settings.Labels(locale)); }
+                        catch (System.Exception error) { Logger.Warn("Interchange Architect: Options labels for " + locale + " not added: " + error.Message); }
+                    }
+                }
             });
             Register("crash check", () =>
             {
@@ -50,6 +65,7 @@ namespace InterchangeArchitect
         public void OnDispose()
         {
             Register("removing the settings", () => Settings?.UnregisterInOptionsUI());
+            Register("localization", Localization.Shutdown);
             Register("closing the crash check's diary", Diagnostics.CrashCheck.CloseSession);
             Settings = null;
         }

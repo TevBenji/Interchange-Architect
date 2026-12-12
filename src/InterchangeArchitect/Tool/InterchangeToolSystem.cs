@@ -524,9 +524,9 @@ namespace InterchangeArchitect.Tool
             if (snapshot == null) return "";
             var lines = new List<string>();
             if (snapshot.CustomisedEnds > 0)
-                lines.Add(Invariant($"Traffic mod: {snapshot.CustomisedEnds} of these road ends have your own lane connections or priorities. Building here resets them."));
+                lines.Add(Localization.Text("IA.Msg.TrafficEnds", snapshot.CustomisedEnds));
             if (rebuilt && snapshot.CustomisedStretchNodes > 0)
-                lines.Add(Invariant($"Traffic mod: {snapshot.CustomisedStretchNodes} of the junctions on the roads this design rebuilds have your own lane connections or priorities. Building here removes them."));
+                lines.Add(Localization.Text("IA.Msg.TrafficStretch", snapshot.CustomisedStretchNodes));
             return string.Join(" ", lines);
         }
 

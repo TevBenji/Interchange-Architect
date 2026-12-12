@@ -83,29 +83,28 @@ namespace InterchangeArchitect.Settings
         }
 
         /// <summary>
-        /// English labels for the Options page. The game builds its label ids from type and property names, so without these
-        /// the page shows the raw ids.
+        /// The Options page labels for one locale: the game builds its label ids from type and property names, so without these
+        /// the page shows the raw ids. Values come from the localization tables, so the page follows the game's language.
         /// </summary>
-        public MemorySource Labels()
+        public MemorySource Labels(string locale)
         {
+            Dictionary<string, string> words = Localization.WordsFor(locale);
+            string W(string id) => words.TryGetValue(id, out string value) ? value : id;
             var labels = new Dictionary<string, string>
             {
-                [GetSettingsLocaleID()] = "Interchange Architect",
-                [GetOptionTabLocaleID(Section)] = "Interchange Architect",
-                [GetOptionGroupLocaleID(ToolGroup)] = "Tool",
-                [GetOptionGroupLocaleID(HelpGroup)] = "Help",
-                [GetBindingMapLocaleID()] = "Interchange Architect",
-                [GetBindingKeyLocaleID(ToggleToolAction)] = "Open Interchange Architect",
+                [GetSettingsLocaleID()] = W("IA.Options.SettingsName"),
+                [GetOptionTabLocaleID(Section)] = W("IA.Options.Tab"),
+                [GetOptionGroupLocaleID(ToolGroup)] = W("IA.Options.Tool"),
+                [GetOptionGroupLocaleID(HelpGroup)] = W("IA.Options.Help"),
+                [GetBindingMapLocaleID()] = W("IA.Options.BindingMap"),
+                [GetBindingKeyLocaleID(ToggleToolAction)] = W("IA.Options.ToggleKey"),
+                [GetOptionLabelLocaleID(nameof(ToggleToolBinding))] = W("IA.Options.OpenInterchange"),
+                [GetOptionDescLocaleID(nameof(ToggleToolBinding))] = W("IA.Options.OpenInterchange.Desc"),
+                [GetOptionLabelLocaleID(nameof(ReportBug))] = W("IA.Options.ReportBug"),
+                [GetOptionDescLocaleID(nameof(ReportBug))] = W("IA.Options.ReportBug.Desc"),
+                [GetOptionLabelLocaleID(nameof(Discord))] = W("IA.Options.Discord"),
+                [GetOptionDescLocaleID(nameof(Discord))] = W("IA.Options.Discord.Desc"),
             };
-            void Label(string property, string label, string description)
-            {
-                labels[GetOptionLabelLocaleID(property)] = label;
-                labels[GetOptionDescLocaleID(property)] = description;
-            }
-
-            Label(nameof(ToggleToolBinding), "Open Interchange Architect", "Opens or closes the Interchange Architect tool.");
-            Label(nameof(ReportBug), "Report a bug", "Opens a new issue on GitHub. Add a screenshot and your InterchangeArchitect.log.");
-            Label(nameof(Discord), "Discord", "Questions, ideas and news.");
             return new MemorySource(labels);
         }
     }

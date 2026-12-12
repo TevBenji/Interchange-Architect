@@ -110,7 +110,7 @@ namespace InterchangeArchitect.Tool
                 if (junction.Length > 0)
                 {
                     run.TakenUpStretches = junction;
-                    State.Summary = "Taking up the junction...";
+                    State.Summary = Localization.Text("IA.Summary.TakingUp");
                     Touch();
                     World.GetOrCreateSystemManaged<NetBuildSystem>().Begin(new NetBuildOrder { Stretches = junction }, taken => AfterTakingUp(taken, raster));
                     return;
@@ -125,7 +125,7 @@ namespace InterchangeArchitect.Tool
             if (raster == null) { AfterGround(null); return; }
             var terrain = World.GetOrCreateSystemManaged<TerrainBuildSystem>();
             LogGround(raster, raster.Undo(terrain.LiveGround()));
-            State.Summary = "Shaping the ground...";
+            State.Summary = Localization.Text("IA.Summary.ShapingGround");
             Touch();
             terrain.Begin(raster, AfterGround);
         }
@@ -220,7 +220,7 @@ namespace InterchangeArchitect.Tool
                     run.GroundLine = ground.Reached ? "The ground is shaped." : Invariant($"The ground is shaped, at worst {ground.WorstError:0.0} m off its plan.");
                 }
                 State.Progress = 0.4f;
-                State.Summary = "Building the roads...";
+                State.Summary = Localization.Text("IA.Summary.BuildingRoads");
                 Touch();
                 var order = new NetBuildOrder { Pieces = run.Plan.Pieces, Joints = run.Plan.Joints };
                 // A design made with roads' last stretches rebuilt takes up, in the same Apply, those it rebuilds and no others.
@@ -288,7 +288,7 @@ namespace InterchangeArchitect.Tool
                     void Done()
                     {
                         if (taken == null) { FinishBuild(false, "Not built: the game refused parts of this design. Nothing changed."); return; }
-                        State.Summary = "Putting the junction back...";
+                        State.Summary = Localization.Text("IA.Summary.PuttingJunctionBack");
                         Touch();
                         World.GetOrCreateSystemManaged<RemoveBuildSystem>().Begin(new Entity[0], taken.Merged, back =>
                         {
@@ -304,7 +304,7 @@ namespace InterchangeArchitect.Tool
                     }
                     if (run.Undo != null)
                     {
-                        State.Summary = "Putting the ground back...";
+                        State.Summary = Localization.Text("IA.Summary.PuttingGroundBack");
                         Touch();
                         World.GetOrCreateSystemManaged<TerrainBuildSystem>().Begin(run.Undo, ground =>
                         {
@@ -415,7 +415,7 @@ namespace InterchangeArchitect.Tool
                 idleBuildFrames = 0;
                 State.Stage = ToolStage.Building;
                 State.Progress = 0.1f;
-                State.Summary = "Removing the interchange...";
+                State.Summary = Localization.Text("IA.Summary.Removing");
                 State.Report = new string[0];
                 Touch();
                 var targets = record.Edges.Concat(record.Nodes).Where(entity => EntityManager.Exists(entity)).ToList();
@@ -448,7 +448,7 @@ namespace InterchangeArchitect.Tool
                 var undo = record?.Undo;
                 if (undo == null) { AfterRemovingGround(null); return; }
                 State.Progress = 0.6f;
-                State.Summary = "Putting the ground back...";
+                State.Summary = Localization.Text("IA.Summary.PuttingGroundBack");
                 Touch();
                 World.GetOrCreateSystemManaged<TerrainBuildSystem>().Begin(undo, AfterRemovingGround);
             }
@@ -480,7 +480,7 @@ namespace InterchangeArchitect.Tool
                 }
                 if (record.Merged.Count == 0) { AfterBuildingBack(null); return; }
                 State.Progress = 0.8f;
-                State.Summary = "Building your roads back...";
+                State.Summary = Localization.Text("IA.Summary.BuildingRoadsBack");
                 Touch();
                 World.GetOrCreateSystemManaged<RemoveBuildSystem>().Begin(new Entity[0], record.Merged, AfterBuildingBack);
             }

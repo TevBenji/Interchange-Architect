@@ -67,4 +67,7 @@
           EnvironmentVariables="INTERCHANGE_ARCHITECT_UI_OUT=$(TargetDir)"
           Command="npm run build" />
   </Target>
+  <ItemGroup>
+    <None Update="lang\**\*.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

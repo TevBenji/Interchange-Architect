@@ -49,8 +49,9 @@ Write-Host '== Staging the mod files'
 $content = Join-Path ([IO.Path]::GetTempPath()) 'InterchangeArchitectPublish'
 Remove-Item $content -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory (Join-Path $content 'images\interchangearchitect') | Out-Null
-foreach ($file in 'InterchangeArchitect.dll', 'InterchangeArchitect.Core.dll', 'InterchangeArchitect.mjs', 'InterchangeArchitect.css', 'LICENSE', 'CREDITS.md', 'README.md') {
-    Copy-Item (Join-Path $release $file) $content
+foreach ($file in 'InterchangeArchitect.dll', 'InterchangeArchitect.Core.dll', 'InterchangeArchitect.mjs', 'InterchangeArchitect.css', 'LICENSE', 'CREDITS.md', 'README.md', 'lang') {
+    $source = Join-Path $release $file
+    if (Test-Path $source -PathType Container) { Copy-Item $source $content -Recurse } else { Copy-Item $source $content }
 }
 # Only the icons the panel bundle uses: older builds leave stale hashed copies behind.
 $used = Select-String -Path (Join-Path $release 'InterchangeArchitect.mjs'), (Join-Path $release 'InterchangeArchitect.css') `
