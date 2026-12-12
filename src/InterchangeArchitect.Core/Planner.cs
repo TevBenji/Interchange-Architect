@@ -233,9 +233,26 @@ namespace InterchangeArchitect.Core
                         if (a != b && Site.Halves(Ends[a], Ends[b]) && (Ends[a].Back != null || Ends[b].Back != null)
                             && !Site.Halves(Ends[a].Back ?? Ends[a], Ends[b].Back ?? Ends[b]))
                         { kept.Add(Ends[a]); kept.Add(Ends[b]); }
-            bool Rebuild(OpenEnd end) => end?.Back != null && !kept.Contains(end) && (!highwaysOnly || Modes.Of(end) == LegClass.Highway);
+            // A level end whose stretch further out climbs over the game's merge grade: carrying the road on from the rebuilt
+            // start, the game would merge the two edges and refuse them (GameRules.SteepMerge), so that road keeps its level end.
+            // SteepMerge models a merge refusal for a highway end (and for a city end whose prefab is a highway read as a road),
+            // so a street's rebuilt start may climb freely. Only hold the end back when the game could not free the merge by
+            // making the first piece longer (up to the longest piece the game builds): MergeFreePiece is 205 m minus the road
+            // left beyond the rebuilt start (or the whole 205 m when that edge is unknown), so a rebuilt start whose merge room
+            // exceeds the longest piece the game builds cannot pass. The exact boundary (MergeFreePiece == LongestEdge) is left
+            // rebuildable only when a first stretch of exactly that length falls out and the road left beyond it is exactly 5 m.
+            bool Steeper(OpenEnd end) => end?.Back != null && (end.Highway || (end.Prefab ?? "").StartsWith("Highway", System.StringComparison.OrdinalIgnoreCase)) && !GameRules.SteepMerge(end) && GameRules.SteepMerge(end.Back)
+                && GameRules.MergeFreePiece(end.Back) > GameRules.LongestEdge;
+            // A divided road's halves are planned as a pair: holding one back moves it away from the other, so both keep their ends.
+            if (Ends != null)
+                for (int a = 0; a < Ends.Length; a++)
+                    for (int b = 0; b < Ends.Length; b++)
+                        if (a != b && Site.Halves(Ends[a], Ends[b]) && (Steeper(Ends[a]) || Steeper(Ends[b])))
+                        { kept.Add(Ends[a]); kept.Add(Ends[b]); }
+            bool Rebuild(OpenEnd end) => end?.Back != null && !kept.Contains(end) && !Steeper(end) && (!highwaysOnly || Modes.Of(end) == LegClass.Highway);
             if (Ends == null || !System.Array.Exists(Ends, Rebuild)) return null;
-            if (highwaysOnly && !System.Array.Exists(Ends, end => end?.Back != null && !Rebuild(end))) return null;
+            bool Moves(OpenEnd end) => end?.Back != null && !kept.Contains(end) && !Steeper(end);
+            if (highwaysOnly && !System.Array.Exists(Ends, end => Moves(end) && !Rebuild(end))) return null;
             var copy = (PlanRequest)MemberwiseClone();
             copy.Ends = System.Array.ConvertAll(Ends, end => Rebuild(end) ? end.Back : end);
             copy.Rebuilt = true;
@@ -773,15 +790,33 @@ namespace InterchangeArchitect.Core
             var clock = Stopwatch.StartNew();
             Design.Picker.Start(request);
             // A junction being replaced: its roads all end on its one node, so they start only from where they could.
-            if (request?.Ends != null && System.Array.Exists(request.Ends, end => end.AtJunction))
+            if (request?.Ends != null && System.Array.Exists(request.Ends, end => end != null && end.AtJunction))
             {
-                if (System.Array.Exists(request.Ends, end => end.AtJunction && end.Back == null))
+                if (System.Array.Exists(request.Ends, end => end != null && end.AtJunction && end.Back == null))
                 {
                     var refused = new InterchangePlan { SiteLine = Design.SiteLine.Describe(request), SummaryLine = "The junction can't be rebuilt." };
                     refused.Messages.Add("One of the roads at this junction can't be taken up (a building, zoning, a stop or another road along it), so the junction can't become an interchange.");
                     return refused;
                 }
+                var junctionRequest = request;
                 request = request.Back();
+                // A junction is rebuilt from where its arms can be taken up: any arm still on the junction's own node (held back by
+                // a grade, or a paired half) leaves the site unplannable, so say so rather than plan a garbled
+                // site from that node.
+                bool armStuck = request == null;
+                if (!armStuck)
+                    for (int index = 0; index < junctionRequest.Ends.Length; index++)
+                    {
+                        OpenEnd arm = junctionRequest.Ends[index];
+                        if (arm == null || !arm.AtJunction || arm.Back == null) continue;
+                        if (ReferenceEquals(request.Ends[index], arm)) { armStuck = true; break; }
+                    }
+                if (armStuck)
+                {
+                    var keptEnds = new InterchangePlan { SiteLine = Design.SiteLine.Describe(junctionRequest), SummaryLine = "The junction can't be rebuilt." };
+                    keptEnds.Messages.Add("One of the roads at this junction can't be taken up level with where they meet, so the junction can't become an interchange.");
+                    return keptEnds;
+                }
             }
             var plan = PlanAt(request, cancel);
             // No room as the roads are: first with their last stretches inside the area rebuilt (a proper interchange at the
